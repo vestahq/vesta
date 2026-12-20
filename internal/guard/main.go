@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-// StartedFD is the descriptor the local executor hands the guard for its "started" line.
-const StartedFD = 3
-
 // Main is `vesta guard --parent PID [--grace D] [--parent-file PATH] [--started-fd N] -- ARGV...`; it returns the
 // process's exit code. It is internal: only the local executor starts it.
 func Main(args []string, stderr io.Writer) int {
