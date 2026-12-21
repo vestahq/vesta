@@ -150,9 +150,11 @@ vesta fit MODEL
 Whether MODEL fits this Host: one line with `fits:` (`yes`, `no` or `unknown`), VRAM, RAM and disk
 needs and the card, then the source (`measured`, `registry` or `estimate`, in that order of trust) with its detail; a
 `registry` source says which of `host.json`'s Registries proved it. `--json` prints `{recipe, card, fits, vram, ram,
-disk, source, registry, detail}` with sizes in bytes (0 is unknown; `registry` only with that source). It applies the
+disk, source, registry, detail, others}` with sizes in bytes (0 is unknown; `registry` only with that source). It applies the
 same checks as every start and exits 0 whatever it answers. While no card can be used (`gpu-unusable`) the answer is `no`
-and the detail starts with why.
+and the detail starts with why. The detail ends with the largest processes outside Vesta that hold card memory now
+(`other processes hold the card: gnome-shell 7.4 GiB, sunshine 600.0 MiB`), so a model that does not fit says what to close;
+`others` has them as `{pid, name, bytes, kind}`, at most five, and is absent on a Host that cannot say (no NVIDIA card, a Mac).
 
 ### `vesta install`
 
@@ -201,7 +203,10 @@ vesta metrics [--since 24h]
 The Host's state in one document: the Deployment running on the card, the latest hardware sample (VRAM, load, power,
 temperature, RAM), cards that fell off the bus or cannot be used, claims and the free-hold, the aliases the Cookbook serves, the measured
 speed of every recipe over the window and each Plan's state. Use it for "how is the Host doing" questions instead of
-scraping several routes.
+scraping several routes. On a Host with an NVIDIA card it also lists, under `VRAM held outside Vesta`, the processes
+that hold card memory but are not a Deployment's engine, largest first, with what each does on the card (`compute` or
+`graphics`: a desktop shell is graphics) and its PID; processes beyond the eighth are summed as `N more`. A Host that cannot
+say (no NVIDIA card, a Mac) prints no such list.
 
 | Flag | What it does |
 | --- | --- |

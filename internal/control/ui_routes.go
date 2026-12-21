@@ -61,6 +61,8 @@ type StatusReply struct {
 	// Foreign warns that card memory held outside Vesta keeps growing or blocks a Recipe that ran here, naming the
 	// largest holders; null while it does not.
 	Foreign *ForeignVRAM `json:"foreign"`
+	// VRAMUsers is who holds the card memory now, the Fleet view's list; null when this Host cannot say.
+	VRAMUsers *VRAMUsers `json:"vram_users"`
 	// CatalogError is the Cookbook or Registry commit serve refused to load, and what it uses instead, until a good one
 	// is swapped in; null when the Catalog in use is the current one.
 	CatalogError *cookbook.Refusal     `json:"catalog_error"`
@@ -226,6 +228,7 @@ func Status(d Deps) (StatusReply, error) {
 		Memory:      memoryView(d),
 		Evaluation:  cookbook.Evaluation(d.Host.Cards, cat.Cards),
 		Foreign:     d.Foreign.View(context.Background(), d),
+		VRAMUsers:   d.Foreign.Users(context.Background(), d),
 
 		CatalogError: d.Catalog.Refusal(),
 		CookbookPull: d.Catalog.PullProblem(),

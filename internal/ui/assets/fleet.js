@@ -32,6 +32,16 @@ export function mergeRequests(lists, n) {
   return all.slice(0, n);
 }
 
+// usersHTML lists who holds a Host's card memory outside Vesta, largest first, with the rest summed: u is the Host's
+// vram_users from GET /status ({others: [{name, bytes, kind}], rest, rest_count}). "" when the Host cannot say.
+export function usersHTML(u, label = "VRAM") {
+  if (!u?.others?.length) return "";
+  const size = (b) => (b >= 1024 ** 3 ? `${gib(b)} GiB` : `${Math.round(b / 1024 ** 2)} MiB`);
+  const rows = u.others.map((p) => `<li><span class="uname" title="${esc(p.kind)}">${esc(p.name)}</span><span class="num">${size(p.bytes)}</span></li>`);
+  if (u.rest_count) rows.push(`<li class="umore"><span class="uname">${u.rest_count} more</span><span class="num">${size(u.rest)}</span></li>`);
+  return `<div class="fusers" data-users><p class="fsub">${esc(label)} held outside Vesta</p><ul>${rows.join("")}</ul></div>`;
+}
+
 // seriesKey names one dot series of the speed charts: an alias on a Host.
 export const seriesKey = (host, alias) => `${host}\u0000${alias}`;
 
@@ -305,7 +315,7 @@ function cardBodyHTML(h) {
     const mem = memoryOf(h.reply);
     const parts = barParts(s, mem) || { modelPct: 0, otherPct: 0, lockedPct: 0 };
     body = `<div class="meter-top"><span class="label">${esc(mem.label)}</span><span class="num"><b>${gib(used)}</b> / ${gib(total)} GiB</span></div>
-${barHTML(parts, mem, esc(h.name))}${runs}`;
+${barHTML(parts, mem, esc(h.name))}${runs}${usersHTML(h.reply?.vram_users, mem.label)}`;
   } else if (h.state !== "loading") {
     body = `<p class="fsub">${esc(downText(h))}</p>`;
   }

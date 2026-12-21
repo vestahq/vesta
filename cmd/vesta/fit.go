@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/vestahq/vesta/internal/control"
 	"github.com/vestahq/vesta/internal/fit"
 	"github.com/vestahq/vesta/internal/units"
 )
@@ -22,14 +23,14 @@ func runFit(args []string, out io.Writer) error {
 	if len(args) != 1 {
 		return fmt.Errorf("usage: vesta fit MODEL: %w", errUsage)
 	}
-	var a fit.Answer
+	var a control.FitReply
 	if err := call(http.MethodGet, "/fit?model="+url.QueryEscape(args[0]), nil, &a); err != nil {
 		return withHint(err, args[0])
 	}
 	if jsonOut {
 		return printJSON(out, a)
 	}
-	printFit(out, args[0]+onHost(), a)
+	printFit(out, args[0]+onHost(), a.Answer)
 	return nil
 }
 

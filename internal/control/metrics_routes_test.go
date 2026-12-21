@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -115,5 +116,20 @@ func TestMetricsRouteBadWindowIs400(t *testing.T) {
 	rr := do(Handler(newUIDeps(t)), http.MethodGet, "/metrics?since=nope", "")
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("code = %d, want 400; body %s", rr.Code, rr.Body.String())
+	}
+}
+
+// GET /metrics carries who holds the card, so a peer's metrics and the fleet say it too.
+func TestMetricsRouteCarriesVRAMUsers(t *testing.T) {
+	d := newUIDeps(t)
+	d.Foreign = &Foreign{Holders: func(context.Context) ([]telemetry.Holder, error) {
+		return []telemetry.Holder{{PID: 2214, Name: "gnome-shell", Bytes: 7 << 30, Kind: "graphics"}}, nil
+	}}
+	reply := decodeMetrics(t, do(Handler(d), http.MethodGet, "/metrics", ""))
+	if reply.VRAMUsers == nil || len(reply.VRAMUsers.Others) != 1 || reply.VRAMUsers.Others[0].Name != "gnome-shell" {
+		t.Fatalf("vram_users = %+v", reply.VRAMUsers)
+	}
+	if reply := decodeMetrics(t, do(Handler(newUIDeps(t)), http.MethodGet, "/metrics", "")); reply.VRAMUsers != nil {
+		t.Fatalf("vram_users = %+v on a Host that cannot say, want null", reply.VRAMUsers)
 	}
 }

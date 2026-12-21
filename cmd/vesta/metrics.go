@@ -91,6 +91,7 @@ func printMetrics(out io.Writer, m control.MetricsReply) {
 	} else {
 		fmt.Fprintln(out, "sample unavailable (no sample in the last 2 minutes): run vesta doctor")
 	}
+	printVRAMUsers(out, m.VRAMUsers, cmp.Or(m.Memory.Label, "VRAM"))
 	if len(m.GPULost) > 0 {
 		fmt.Fprintf(out, "gpu-lost: %s (this Host needs a reboot)\n", stringsJoin(m.GPULost))
 	}
@@ -148,4 +149,19 @@ func firstLine(alias, recipe string) string {
 		return alias
 	}
 	return recipe
+}
+
+// printVRAMUsers lists who holds the card memory outside Vesta, largest first, and sums the rest. It prints nothing on
+// a Host that cannot say (no NVIDIA card, a Mac) or where Vesta's engines hold all of it.
+func printVRAMUsers(out io.Writer, u *control.VRAMUsers, memory string) {
+	if u == nil || len(u.Others) == 0 {
+		return
+	}
+	fmt.Fprintf(out, "%s held outside Vesta:\n", memory)
+	for _, h := range u.Others {
+		fmt.Fprintf(out, "  %-24s %10s  %-16s pid %d\n", h.Name, units.Size(h.Bytes), h.Kind, h.PID)
+	}
+	if u.RestCount > 0 {
+		fmt.Fprintf(out, "  %-24s %10s\n", fmt.Sprintf("%d more", u.RestCount), units.Size(u.Rest))
+	}
 }

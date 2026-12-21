@@ -31,7 +31,7 @@ type ForeignVRAM struct {
 	Window string `json:"window"` // "24h"
 	// Blocked is the Recipes that ran on this Host and were refused for a contested card within Window.
 	Blocked []string `json:"blocked"`
-	// Holders is the largest holders now, as nvidia-smi reports them: Vesta's own engines are among them.
+	// Holders is the largest holders now that are not Vesta's engines, as nvidia-smi reports them.
 	Holders []telemetry.Holder `json:"holders"`
 }
 
@@ -67,14 +67,71 @@ func (f *Foreign) View(ctx context.Context, d Deps) *ForeignVRAM {
 	if v.Grew < foreignGrowth && len(v.Blocked) == 0 {
 		return nil
 	}
-	hs := f.holders(ctx)
-	if len(hs) > foreignTop {
-		hs = hs[:foreignTop]
-	}
-	if hs != nil {
-		v.Holders = hs
+	if u := f.Users(ctx, d); u != nil && len(u.Others) > 0 {
+		v.Holders = u.Others[:min(len(u.Others), foreignTop)]
 	}
 	return &v
+}
+
+// usersTop is how many of the processes outside Vesta VRAMUsers names; the rest are summed.
+const usersTop = 8
+
+// VRAMUsers is who holds a Host's card memory now, from nvidia-smi's process table, graphics clients included. GET
+// /status, GET /metrics and GET /fit carry it ("vram_users"); null on a Host that cannot say (no NVIDIA card, a Mac).
+type VRAMUsers struct {
+	// Others are the processes outside Vesta's engines, largest first, at most usersTop of them.
+	Others []telemetry.Holder `json:"others"`
+	// Rest is the card memory held by the other processes beyond Others, and RestCount how many they are.
+	Rest      uint64 `json:"rest"`
+	RestCount int    `json:"rest_count"`
+	// Vesta is the card memory the engines of Vesta's Deployments hold.
+	Vesta uint64 `json:"vesta"`
+}
+
+// Users returns who holds d's card memory now, nil when the process table cannot be read or lists nothing.
+func (f *Foreign) Users(ctx context.Context, d Deps) *VRAMUsers {
+	if f == nil {
+		return nil
+	}
+	hs := f.holders(ctx)
+	if len(hs) == 0 {
+		return nil
+	}
+	var roots []int
+	if d.Manager != nil {
+		for _, st := range d.Manager.List() {
+			if st.PID > 0 {
+				roots = append(roots, st.PID)
+			}
+		}
+	}
+	telemetry.MarkVesta(hs, roots, telemetry.ProcParent)
+	u := VRAMUsers{Others: []telemetry.Holder{}}
+	for _, h := range hs { // largest first
+		switch {
+		case h.Vesta:
+			u.Vesta += h.Bytes
+		case len(u.Others) < usersTop:
+			u.Others = append(u.Others, h)
+		default:
+			u.Rest += h.Bytes
+			u.RestCount++
+		}
+	}
+	return &u
+}
+
+// Sentence is the largest of Others in a few words for a line of text: "gnome-shell 7.4 GiB, firefox 256 MiB"; "" when
+// there are none.
+func (u *VRAMUsers) Sentence(n int) string {
+	if u == nil || len(u.Others) == 0 {
+		return ""
+	}
+	var hs []string
+	for _, h := range u.Others[:min(n, len(u.Others))] {
+		hs = append(hs, h.Name+" "+units.Size(h.Bytes))
+	}
+	return strings.Join(hs, ", ")
 }
 
 // blocked is the Recipes whose start was refused for a contested card within foreignWindow and that had run on this
