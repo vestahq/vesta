@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -83,5 +84,31 @@ func TestForeignWarnsWhenARecipeThatRanIsRefusedForTheCard(t *testing.T) {
 	v := fakeHolders.View(context.Background(), d)
 	if v == nil || len(v.Blocked) != 1 || v.Blocked[0] != "card/old" {
 		t.Fatalf("view %+v, want card/old blocked", v)
+	}
+}
+
+// Users names the largest processes outside Vesta, sums the rest and keeps Vesta's own engines apart.
+func TestForeignUsersSplitsVestaFromOthers(t *testing.T) {
+	hs := []telemetry.Holder{{PID: 9, Name: "llama-server", Bytes: 20 * units.GiB, Vesta: true}}
+	for i := range usersTop + 2 {
+		hs = append(hs, telemetry.Holder{PID: 100 + i, Name: "app", Bytes: uint64(usersTop+2-i) * units.MiB, Kind: "graphics"})
+	}
+	f := &Foreign{Holders: func(context.Context) ([]telemetry.Holder, error) { return hs, nil }}
+	u := f.Users(context.Background(), Deps{})
+	if u == nil || u.Vesta != 20*units.GiB || len(u.Others) != usersTop || u.RestCount != 2 || u.Rest != 3*units.MiB {
+		t.Fatalf("users %+v; want Vesta 20 GiB, %d others and 2 more summing 3 MiB", u, usersTop)
+	}
+	if u.Others[0].Bytes < u.Others[1].Bytes {
+		t.Fatalf("others not largest first: %+v", u.Others)
+	}
+}
+
+func TestForeignUsersIsNilWhenTheHostCannotSay(t *testing.T) {
+	f := &Foreign{Holders: func(context.Context) ([]telemetry.Holder, error) { return nil, errors.New("no nvidia-smi") }}
+	if u := f.Users(context.Background(), Deps{}); u != nil {
+		t.Fatalf("users %+v, want nil", u)
+	}
+	if u := (*Foreign)(nil).Users(context.Background(), Deps{}); u != nil {
+		t.Fatalf("users %+v, want nil", u)
 	}
 }

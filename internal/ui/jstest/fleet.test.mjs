@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { colorToken, colorKey, setAliases } from "../assets/colors.js";
-import { isProvider, legendItems, mergeRequests, nearestRow, providerSummary, seriesKey, skewNote, speedColumns } from "../assets/fleet.js";
+import { isProvider, legendItems, mergeRequests, nearestRow, providerSummary, seriesKey, usersHTML, skewNote, speedColumns } from "../assets/fleet.js";
 import { clockOffset } from "../assets/api.js";
 import { fleetEntry, statusText } from "../assets/hosts.js";
 
@@ -76,4 +76,17 @@ test("Provider calls are summed per model, busiest first, with the median TTFT o
   assert.deepEqual([opus.model, opus.via, opus.plan, opus.calls, opus.ttft], ["claude-opus-5-5", "anthropic", false, 1, 1]);
   assert.equal(isProvider({ api: "provider" }), true);
   assert.equal(isProvider({ api: "chat" }), false);
+});
+
+test("usersHTML lists the processes outside Vesta with the rest summed, and nothing when the Host cannot say", () => {
+  const html = usersHTML({
+    others: [{ name: "gnome-shell", bytes: 7.4 * 1024 ** 3, kind: "graphics" }, { name: "<b>x</b>", bytes: 200 * 1024 ** 2, kind: "graphics" }],
+    rest: 10 * 1024 ** 2, rest_count: 3,
+  });
+  assert.match(html, /gnome-shell<\/span><span class="num">7\.4 GiB/);
+  assert.match(html, /200 MiB/);
+  assert.match(html, /3 more/);
+  assert.ok(!html.includes("<b>x"), "names are escaped");
+  assert.equal(usersHTML(null), "");
+  assert.equal(usersHTML({ others: [] }), "");
 });

@@ -666,6 +666,11 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; gap:
 .frun .sw { margin: 0; }
 .frun .fstate { font-size: var(--text-xs); color: var(--fg-2); }
 .frun .fsub { grid-column: 2 / -1; }
+.fusers { margin-top: 10px; }
+.fusers ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; font-size: var(--text-sm); }
+.fusers li { display: flex; justify-content: space-between; gap: 12px; }
+.fusers .uname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); }
+.fusers .umore .uname { color: var(--muted); }
 .fv-host + .fv-host { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--border); }
 .fv-h { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .fv-h b { font-size: var(--text-sm); font-weight: 600; }

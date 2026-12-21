@@ -83,7 +83,8 @@ drops by 0.5 GiB or more.
 
 When the memory other processes hold keeps growing (2 GiB more than 24 hours ago), or keeps a model that ran here from
 starting, `vesta doctor` warns under "good to fix" and the web UI's rail says so, naming the largest holders as
-`nvidia-smi` reports them (a desktop shell that leaks memory is the usual one; Vesta's own engines are in that list too).
+`nvidia-smi` reports them (a desktop shell that leaks memory is the usual one; Vesta's own engines are not in that list). `vesta metrics` and
+`vesta fit` list them at any time, not only when memory grows.
 The fix is to restart the largest holder. Vesta reads the figures from the running daemon, so `vesta doctor` does not warn
 while none runs.
 
