@@ -5,6 +5,7 @@
 package wire
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -147,9 +148,12 @@ func Build(a Adapters) (Handlers, error) {
 		// localFits reports whether a recipe on this Host's card can start now: Fit's card check, so a Pool never
 		// loads a recipe whose card is contested. Fit errors (not installed, no launch) leave the member in — the
 		// start path refuses with its own named cause.
-		RecipeFit: func(r cookbook.Recipe) bool {
+		RecipeFit: func(r cookbook.Recipe) (bool, string) {
 			v, err := fit.Of(a.Host, machine, a.Catalog.Current(), a.Store, r)
-			return err == nil && v.Card == ""
+			if err != nil {
+				return false, err.Error()
+			}
+			return v.Card == "", cmp.Or(v.Card, v.Why())
 		},
 		Control:      ctl,
 		CardState:    cardState(a.Sampler),

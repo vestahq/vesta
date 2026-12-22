@@ -44,11 +44,11 @@ func TestChooseBeyondEveryContextOrdersTheWidestMembers(t *testing.T) {
 		member("rtx-5090-32gb/qwen4", 262_144, "alpaca"),
 		member("rtx-3090-24gb/qwen4", 262_144, ""),
 	}
-	contested := func(m fleet.Target) bool { return m.Offer.Recipe.ID != "rtx-3090-24gb/qwen4" }
+	contested := func(m fleet.Target) (bool, string) { return m.Offer.Recipe.ID != "rtx-3090-24gb/qwen4", "" }
 	ready := func([]fleet.Peer) map[string]map[string]bool {
 		return map[string]map[string]bool{"alpaca": {"rtx-5090-32gb/qwen4": true}}
 	}
-	cands, err := choose("auto", members, "rtx-3090-24gb/qwen3.8-27b", contested, ready, nil, needs{tokens: 300_000})
+	cands, err := choose("auto", members, "rtx-3090-24gb/qwen3.8-27b", contested, ready, nil, needs{tokens: 300_000}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,8 +65,8 @@ func TestChooseBeyondEveryContextPrefersTheActiveWidest(t *testing.T) {
 		member("b", 262_144, ""),
 		member("c", 65_536, ""),
 	}
-	all := func(fleet.Target) bool { return true }
-	cands, err := choose("auto", members, "b", all, nil, nil, needs{tokens: 300_000})
+	all := func(fleet.Target) (bool, string) { return true, "" }
+	cands, err := choose("auto", members, "b", all, nil, nil, needs{tokens: 300_000}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
