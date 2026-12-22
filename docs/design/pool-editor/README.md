@@ -1,7 +1,7 @@
 # A visual editor and request tester for Pools
 
 Design only: nothing here changes Go, UI or Cookbook code. The decision is [ADR 0022](../../adr/0022-pool-editor-and-explain.md)
-(proposed). The owner wants a screen that makes Pools easy to understand and edit: see each Pool as a flow, and try
+(accepted). The owner wants a screen that makes Pools easy to understand and edit: see each Pool as a flow, and try
 different kinds of requests to see where each would go and why.
 
 Three steps, each useful alone and in this order: a dry-run route (`POST /pools/explain`), one generated graph screen per Pool
@@ -57,7 +57,7 @@ Other themes: change `dark` and `light` in a file name.
 - **Recent requests** strip under the graph. Clicking one replays it: its shape fills the scenario, the graph lights the path it
   would take now, and *Then vs now* says what happened (01:52, omp plan, 148k, inkling, first that fits, loaded in 14 s) against
   what happens now (inkling, already loaded) and why the reason differs. The recorded request holds no image flag and not what held
-  the card then (open decision 4).
+  the card then (decision 4).
 - **On a phone** the graph is vertical: the request on top, members stacked, the answer at the bottom, edges as curves down a
   left spine with the lit segment, drop labels beside the nodes. The controls are a bottom sheet with a handle: collapsed it shows
   the presets and the winner sentence, open it shows every control (`whatif` renders it open). In the mockup the sheet sits in
@@ -104,7 +104,7 @@ interface of what `decide` reads: `Loaded`, `Active`).
 
 - `model`: a Pool name, or an Alias or recipe (then one candidate, with its checks).
 - `shape`: tokens are `needs.tokens` directly (a real request estimates them high from its characters: the reply says
-  so). Images and tools are as `needsOf` reads them. `effort` is accepted and no rule reads it (open decision 5).
+  so). Images and tools are as `needsOf` reads them. `effort` is accepted and no rule reads it (decision 5).
 - `client`: `harness` and an optional `role`; with a Role, the reply also has the Role's Choice. `client.name` may stand for a
   known Client: its Harness is used. A `peer` Harness, honoured only from a peer, makes it a forwarded request.
 - `pool`: a Pool as edited and not saved (`members`, `strategies`, `min_verdicts`, `unknown`, `reserve`). Explain then
@@ -226,7 +226,7 @@ same table of states and requests.
 2. Refuse if the entry of `pool` is not the one `base` hashes (someone changed that Pool: another tab, a pull). A change to
    another Pool does not conflict.
 3. Replace the one entry. The other entries' bytes and order are kept (a splice, as the dialects splice a request body); `POST
-   /pools/order` re-marshals the file today and sorts its keys, which would make a one-Pool change a whole-file diff (open decision 2).
+   /pools/order` re-marshals the file today and sorts its keys, which would make a one-Pool change a whole-file diff (decision 2).
 4. Check: load the Catalog with the new file and run `Catalog.Check()`; report the problems that were not there before the edit
    (`GET /metrics` already shows a Cookbook the Host refuses). A Catalog the Host would refuse is not committed.
 5. `Drafts.Commit("vesta/pools.json", …, "Pool auto: members glimmer, inkling, …")`: commit that one path, push, rebase
@@ -251,7 +251,7 @@ waiting, on 77ee0f1`, `dev-down: not answering`, or the peer's Catalog error.
 | Push rejected and the rebase conflicts, or no upstream | The commit stays on this Host: `Saved on dev, not pushed: <why>`; the strip shows the other Hosts without it. |
 | A peer refuses the new Catalog | The strip shows its error; fix the Cookbook, the peer swaps in the next commit. |
 | The Pool comes from a Registry | Read-only with a sentence: copy it into the Cookbook's `pools.json` to edit it. |
-| This Host's view is a peer's | Edit is hidden (open decision 1). |
+| This Host's view is a peer's | Edit is hidden (decision 1). |
 
 ## How a new rule enters
 
@@ -278,22 +278,24 @@ express is not drawn, and nothing in the editor invites drawing one.
 - Changing the rules themselves (the order of preference, the Fit estimate, the step classes).
 - Starting a model from the scenario bar ("try it for real"); Models has Start for that.
 
-## Open decisions for the owner
+## Decisions
 
-1. **Where may Pools be edited?** Recommended: only on this Host's view of its own Cookbook, hidden on a peer's view; Pools
+The owner accepted the recommended answer to each of the five.
+
+1. **Where may Pools be edited?** Accepted: only on this Host's view of its own Cookbook, hidden on a peer's view; Pools
    are created, renamed and deleted in the file for now. A save on a peer's view would write another machine's checkout
    through `/forward`, and a Role may point at a Pool, so deleting one needs the Roles view's say first.
-2. **How is `pools.json` written?** Recommended: splice only the edited Pool's entry, keeping the other entries' bytes and
+2. **How is `pools.json` written?** Accepted: splice only the edited Pool's entry, keeping the other entries' bytes and
    order (about a day more than re-marshalling). `POST /pools/order` re-marshals and sorts the keys, so the first edit of a
    hand-ordered file would show as a whole-file diff.
-3. **Does explain use the peers' cached state?** Recommended: yes by default, the same 5 s and 10 s caches a real request uses,
+3. **Does explain use the peers' cached state?** Accepted: yes by default, the same 5 s and 10 s caches a real request uses,
    with "Ask the peers again now" for a fresh read. That is what makes the test match real behaviour; a fresh read can disagree with
    what the next request will see.
-4. **Record more on each Pool request?** Recommended: add `images` and the recipe that held the card when the Pool decided
+4. **Record more on each Pool request?** Accepted: add `images` and the recipe that held the card when the Pool decided
    (one column each, nullable, no backfill), plus the request id, tokens, effort and class on `GET /pools`'s recent list. Without
    them "what happened" cannot restore an image request and can only guess what held the card from the reason. Nothing
    in them is content.
-5. **Show reasoning effort in the scenario bar?** Recommended: show it, labelled "no rule reads it yet", since Dialects use it and the owner
+5. **Show reasoning effort in the scenario bar?** Accepted: show it, labelled "no rule reads it yet", since Dialects use it and the owner
    named it. The alternative is to hide the field until a rule reads it, which keeps the form honest but makes the owner ask where it went.
 
 ## Estimate

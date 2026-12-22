@@ -1,6 +1,6 @@
 # Pools are edited and tried from the web UI, through a dry run of the endpoint's own decision
 
-Status: proposed
+Status: accepted
 
 A Pool is an ordered list the endpoint resolves at every request ([0011](0011-pools-prefer-the-deployment-that-holds-the-card.md),
 [0012](0012-pools-resolve-across-the-fleet.md)), and a Role's Choice walks the same list for a Harness
