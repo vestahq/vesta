@@ -97,6 +97,66 @@ loaded on its Host whoever asked, the switches the Pool would have avoided per c
 Alias and switched a card away from another member that takes what they needed), advice such as a later member on the
 same Host that is faster and takes everything the first does, and the peers it could not reach.
 
+## Where would a request go?
+
+`vesta pools explain` is a dry run: it asks where a request of a given shape would go right now, and shows every check
+behind the answer. It runs the endpoint's own decision over the state the Fleet is in, so it says what the next such request
+would do, and it starts, stops and loads nothing. You give the Pool (or an Alias or recipe) and the shape of the request, never
+its words:
+
+```
+$ vesta pools explain auto --prompt-tokens 150000 --reply-tokens 8192 --tools --harness omp --role plan
+auto, a Pool, on dev at 2026-12-22 22:40, reading the Fleet
+request: 158k tokens, tools, no image, step class tool-long
+
+answer: inkling on dev (first: the first in order that fits; it would load)
+choice: omp Role plan uses vesta/inkling: a Fleet model
+  skipped max:claude-opus-5-5: plan max: ahead of Pace by 14 points
+  skipped codex:gpt-5-codex: omp does not hold plan codex
+
+members, in the Pool's order
+ 1  inkling [winner] on dev, recipe inkling-2-mini.256k
+      pass    Served    served by dev
+      info    Loaded    does not hold this Host's card
+      pass    Context   about 158192 tokens of its 262144
+      pass    Fits      fits on this Host
+ 2  glimmer [dropped by context] on dev-peer, recipe glimmer-9b.128k
+      pass    Served    served by dev-peer
+      fail    Context   about 158192 tokens, over its 131072
+ 3  max:claude-sonnet-5-5 [dropped by pace] Provider model through plan max
+      pass    Plan held held by omp
+      fail    Pace      plan max: ahead of Pace by 14 points
+      info    Endpoint  a Provider model is called by the Harness, never by the endpoint
+```
+
+(The example leaves out most checks: the command lists every check of every member, then the peers it read and what the verdicts mean.)
+
+Read it from the top. The **answer** is the member a request that names the Pool gets: where it runs, the reason the
+Request record would keep (`ready`, `first` or `context`, as in the table of `vesta pools`), whether the request is
+forwarded to a peer and whether the answer would load the model; the lines after it are the fallbacks, in the order the
+endpoint tries them. With `--harness` and `--role` the **choice** is what that Harness's Role would use, which may be a
+Provider model the endpoint never answers with; it names the members it passed over and why. Below, each member in the
+Pool's order is `winner`, `next`, `standby`, `dropped by CHECK` or `kept` (a Provider member its Plan keeps), with every check
+made of it: `pass`, `fail` (it drops out), `prefer` (it goes first), `info` (the check does not decide here) or `unknown`
+(only another Host can say, as with the Fit of a member on a peer, which that peer judges when the request arrives). All
+checks are made for every member, so a dropped member also shows what else would have dropped it. A request the Pool would
+refuse, such as an image with no member that has vision, prints the status and text a real request would get.
+
+Try a situation the Host is not in with the what-if flags, which change only what the dry run reads:
+
+```
+vesta pools explain auto --prompt-tokens 1000 --card-taken            # a game holds this Host's card
+vesta pools explain auto --prompt-tokens 1000 --loaded glimmer        # glimmer holds its card
+vesta pools explain auto --host-down glimmer --images 1               # its Host cannot take an engine
+vesta pools explain auto --over-pace max:claude-sonnet-5-5 --harness omp --role plan
+vesta pools explain auto --pool-file edited.json                      # a Pool as edited and not saved
+```
+
+By default it reads the peers as a real request would, from the state they reported up to 5 seconds ago (what runs) and
+10 seconds ago (lost cards), so its answer matches the next request; `--fresh` asks them again now, and `--local` reads this Host
+alone. `--json` prints the reply of [`POST /pools/explain`](/docs/reference/control-api/#post-poolsexplain), for a script or an
+agent. `--effort` is accepted, and the output says that no rule reads it yet.
+
 ## Was Vesta's choice right?
 
 Vesta's purpose is that you stop choosing models by hand, so it measures how often its choice stood. omp's
