@@ -205,7 +205,7 @@ The dry run of a request: where a request of a given shape would go now, member 
 starts, stops and loads nothing, never takes the card, writes no Request, Step, event or file, sends no inference to an
 engine or a peer and returns no key. Its only effects are on the read caches of the peers. A request the Pool would
 refuse is still a 200: `endpoint.error` holds what a real request would get. Only a malformed explain request is a 400.
-The web UI and peers may call it.
+The web UI and peers may call it, and `vesta pools explain` is its command.
 
 ```json
 {

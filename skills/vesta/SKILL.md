@@ -13,7 +13,7 @@ the local daemon through a unix socket. Docs: https://getvesta.app/docs/.
 ## Ground rules
 
 1. **Look before you change.** `vesta metrics`, `vesta ps`, `vesta models`, `vesta fit`, `vesta host ls`, `vesta keep`,
-   `vesta plans`, `vesta pools`, `vesta roles` and the `check` commands only read. Run them freely.
+   `vesta plans`, `vesta pools` (and `pools explain`, a dry run), `vesta roles` and the `check` commands only read. Run them freely.
 2. **The GPU is shared.** `vesta up MODEL` stops whatever holds the card to make room; `vesta down` and `vesta free`
    stop Deployments other people or agents may be using right now. Start, stop or free only when the task asks for it,
    after `vesta ps` shows what would be stopped. Never run `vesta free` unless asked: it holds the cards, and every
@@ -79,6 +79,7 @@ and `client:NAME`).
 | New API consumer | `vesta clients add NAME --harness other` (key in `~/.config/vesta/keys/NAME.key`) |
 | Pair a browser | `vesta ui pair NAME` (a URL and QR code, valid once, for 10 minutes) |
 | Pool, Plan, Role questions | `vesta pools --since 7d`, `vesta plans`, `vesta roles` |
+| Where would a request go, and why? | `vesta pools explain POOL --prompt-tokens 150000 --tools --harness omp --role plan` (a dry run: starts nothing; `--loaded`, `--card-taken` and the other what-if flags change the state it reads) |
 | Add a Host to the Fleet | `vesta host add SSH-TARGET` (from an existing Host; needs ssh keys and an address the other Hosts can reach in `listen`, such as a LAN or Tailscale address) |
 
 ## When a start fails

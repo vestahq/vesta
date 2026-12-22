@@ -230,6 +230,10 @@ answer. Read-only. `--json` prints the reply of `GET /plans?fleet=1`. See
 
 ```
 vesta pools [--since 30d]
+vesta pools explain MODEL [--prompt-tokens N] [--reply-tokens N] [--images N] [--tools] [--effort LEVEL]
+                          [--harness H] [--role R] [--client NAME] [--pool-file FILE] [--local] [--fresh]
+                          [--card-taken] [--loaded M,...] [--unloaded M,...] [--host-down M,...]
+                          [--over-pace M,...] [--group-partner-loaded M,...]
 ```
 
 Each Pool across the Fleet over the window: its members in order with the Host that serves each, their speed, how many of
@@ -244,6 +248,40 @@ add, a member below its bar, a cheaper order; the order saved Auditions favour),
 | `--since WINDOW` | report the last WINDOW: days as `7d` or a duration as `12h` (default `30d`) |
 
 `--json` prints the reply of `GET /pools?fleet=1`. See [Pools](/docs/guides/pools/).
+
+| Subcommand | What it does |
+| --- | --- |
+| `explain MODEL` | the dry run of a request: where a request of the given shape would go now, and every check behind it. Asks [`POST /pools/explain`](/docs/reference/control-api/#post-poolsexplain); starts, stops and loads nothing |
+
+`explain` takes MODEL, a Pool, an Alias or a recipe, before or after its flags. It prints the request as the decision read it,
+the **answer** (the member the endpoint would send it to, the Host, why, whether it is forwarded to a peer and whether it
+would load, then each fallback in order), the Role's **choice** when `--role` is given, and then each member in the Pool's
+order with its standing (`winner`, `next`, `standby`, `dropped by CHECK`, or `kept` for a Provider member its Plan keeps) and
+every check made of it: the verdict (`pass`, `fail`, `prefer`, `info` or `unknown`), the Strategy and the reason. A check
+a peer answered says so. A request the Pool would refuse still prints: the answer says the status and text a real
+request would get. `--json` prints the reply of `POST /pools/explain`.
+
+| `explain` flag | What it does |
+| --- | --- |
+| `--prompt-tokens N` | the request's prompt size in tokens, as the decision reads it (a real request estimates it high from its characters) |
+| `--reply-tokens N` | the reply the request leaves room for, in tokens |
+| `--images N` | the request carries N images |
+| `--tools` | the request offers tools |
+| `--effort LEVEL` | the reasoning level it asks for; no rule reads it yet, and the output says so |
+| `--harness H` | the Harness that asks (`omp`, `claude-code`, `codex`...) |
+| `--role R` | the Role of that Harness; the output also gives the Role's choice, which may be a Provider model through a Plan. Needs `--harness` or `--client` |
+| `--client NAME` | ask as a known Client: its Harness is used |
+| `--pool-file FILE` | decide over the Pool in FILE (the JSON of one entry of `vesta/pools.json`: a list of members, or an object with `members` and `strategies`) in place of the Cookbook's entry for MODEL; nothing is saved |
+| `--local` | read this Host alone: no peer is asked |
+| `--fresh` | ask the peers again now. By default it reads what a real request would: what runs on a peer up to 5 s old, its lost cards up to 10 s |
+| `--card-taken` | what if a game or another app held this Host's card: no member that is not loaded fits it |
+| `--loaded M,...` | what if these members held their Host's card, ready (names comma separated or repeated) |
+| `--unloaded M,...` | what if these members did not |
+| `--host-down M,...` | what if the Host that serves these members could not take an engine |
+| `--over-pace M,...` | what if the Plan of these Provider members (written `plan:model`) were ahead of Pace |
+| `--group-partner-loaded M,...` | what if the rest of the [Group](/docs/guides/groups/) of these members were loaded with them |
+
+A what-if flag changes only what the dry run reads, never the Host. A name that is no member of MODEL is refused.
 
 ### `vesta roles`
 
