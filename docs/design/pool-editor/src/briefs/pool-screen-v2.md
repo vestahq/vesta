@@ -1,0 +1,28 @@
+# Visual pass: make `b.html` read as a real flow graph (edit `b.html` in place)
+
+`b.html` is the single Pools screen (one Pool per screen, scenario bar, what-if, edit in place, recent strip with Then vs now). The owner chose a visual pass: today it reads as a list of cards with lines. Rewrite the graph and the controls; keep the data, the JS model that computes the winner, the `?screen=default|whatif|edit|replay&theme=dark|light` states, direction B tokens (`ref/b.html`), the rail and top bar. Same vocabulary, demo Hosts only (dev, dev-peer, dev-down). No em dashes, English, AA contrast, 44 px targets for controls, reduced motion respected.
+
+## 1. Compact nodes
+Each member is a SMALL node (about 190 x 76 px on desktop): rank number, name, host (or "plan max"), and ONE status pill (Answers, Standby, Dropped, Harness only). No row of check chips on the node. Checks appear as: (a) a row of small icon-only glyphs on the node (pass check, fail x, goes-first arrow, info dot, unknown ?) with a title, and (b) on hover, focus or click a popover with every check (label, verdict, why) and the what-if toggles for that member. Group membership shown as a small linked badge between inkling and coder-3d.
+
+## 2. Real connectors
+SVG cubic curves. Request node on the left; edges FAN OUT from it to every member; from the winner a thick curve to the Answer node on the right; the other members' outgoing edges stop at a small "drop" terminal. Lit path (request -> winner -> answer): thick (4 px), persimmon, glowing (drop-shadow), a small moving dash or pulse along it. Dropped edges: thin, dashed, grey, with the dropping check as a small pill label ON the edge ("x Fits: a game holds dev's card", "x Context 148k over 131k", "x Pace ahead by 14 pts"). Standby edges (kept as fallback): dotted, grey, labelled "standby". Show the ORDER as a numbered circle (1, 2, 3) on each request->member edge. A Provider member edge is dashed with "harness only".
+
+## 3. Layout
+Horizontal, left to right: Request | members stacked vertically | Answer. The whole Pool (3 to 5 members, edit mode with an added node) plus the scenario bar must fit one 1440 x 900 screen without scrolling the graph. Recent requests strip sits below as a compact horizontal strip (may need a scroll below the fold; the graph and controls must not). Edit mode: nodes show a drag handle and an x, a lifted node mid-drag with a drop marker, a dashed "+ Add a member" node, an invalid member (flux-dev, image model in a chat Pool) red with a badge, the validation sentence in a bar attached under the graph, Save disabled.
+
+## 4. Controls in direction B
+Replace every native checkbox and select look. Presets as a segmented row of chips; prompt size a styled slider with tick labels (1k 8k 64k 256k); Tools and Images as styled switches (like a 40 x 22 pill switch with accent when on); Harness, Role and Effort as segmented controls or styled selects with the mono caret; the step Strategy Off / Shadow / On as a three-way segmented control. Per-member what-if toggles (Loaded, Host down, Over pace, Game holds the card, Group partner loaded) are styled switches INSIDE the node's popover; a node whose state differs from the real one shows a small accent dot ("what-if"). A "Reset to real state" link. Clicking a preset or any control re-runs the model and redraws the paths with a 400 ms path-draw animation (stroke-dashoffset), disabled under reduced motion.
+
+## 5. Phone (390 wide)
+Graph vertical: request on top, members stacked, answer at the bottom, edges as vertical curves down a left spine with the lit segment, drop labels beside the nodes. Controls are a bottom sheet with a handle: collapsed it shows the presets and the winner sentence; open it shows all controls (the `whatif` state starts open). Node popovers become a sheet section. Everything must be reachable on a full-page capture (the exporter takes full-page screenshots, so the fixed sheet must not hide content: keep the sheet in normal flow at the end of the page, or sticky, and render it open in `whatif`).
+
+Keep the file self-contained. Do not ask questions.
+
+## Second pass (fixes after the first render)
+- Edge labels float and overlap other edges and nodes. Put each drop label as a small pill centred ON its own edge near the member (about 70 % along the curve), never over another edge; the "standby" label likewise. Make the rank circles sit at the start of each edge near the request node's right side, so the order reads as 1, 2, 3 fanning out.
+- The scenario bar is too tall: collapse it to two compact rows (presets + live note; then prompt slider, Tools and Images switches, Harness, Role, Effort inline) so that in `edit` (4 member nodes + Add a member) the graph, the save bar and the validation line still fit one 1440 x 900 viewport without scrolling the page. The Recent requests strip may sit below the fold.
+- Use the horizontal space: nodes about 230 px wide placed in the middle third, the request node and answer node closer to them, curves with generous control points. Edges of a dropped member end in a small terminal with a cross.
+- The per-member popover (all checks with verdict and why, plus the what-if switches, Reset to real state) must be visible: add `?screen=popover` which is `default` with inkling's popover open next to its node (on phone: the popover as a card under the node).
+- Edit mode: the drop marker must not overlap the node's text; show the lifted node with a shadow and a dashed insertion line between nodes.
+- Keep the path-draw animation (400 ms stroke reveal, then a slow travelling pulse); under `prefers-reduced-motion` paths are drawn at once.
