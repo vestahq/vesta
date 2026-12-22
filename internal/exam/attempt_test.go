@@ -294,3 +294,55 @@ func TestRepairerStreamsTheRepairedReply(t *testing.T) {
 		t.Fatalf("repaired = %d", r.Repaired())
 	}
 }
+
+func TestAttemptKeepsWhatItCommitted(t *testing.T) {
+	x, h, _ := attemptFixture(t, "echo two > a.txt\ngit -c user.name=n -c user.email=n@x commit -qam mine\n")
+	a, err := RunAttempt(context.Background(), x, 1, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(a.Diff, "+two") || len(a.Files) != 1 || a.Files[0] != "a.txt" {
+		t.Fatalf("a committed change is lost: diff %q files %v", a.Diff, a.Files)
+	}
+}
+
+func TestAttemptTreeDoesNotNameTheRepo(t *testing.T) {
+	x, h, _ := attemptFixture(t, `ls .git > ../seen; grep -rl "$REPO" .git >> ../seen; cp ../seen "$SEEN"`+"\n")
+	seen := filepath.Join(t.TempDir(), "seen")
+	t.Setenv("SEEN", seen)
+	h.Omp = wrapEnv(t, h.Omp)
+	h.Omp = envScript(t, h.Omp, "REPO="+x.Repo.Path)
+	if _, err := RunAttempt(context.Background(), x, 1, h); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(seen)
+	if strings.Contains(string(b), "FETCH_HEAD") || strings.Contains(string(b), "/") {
+		t.Fatalf(".git holds a trace of where the tree came from: %q", b)
+	}
+}
+
+func TestAttemptRunsTheSetupBeforeTheHarness(t *testing.T) {
+	x, h, _ := attemptFixture(t, `cp .git/ready "$SEEN"`+"\n")
+	x.Setup = "echo installed > .git/ready"
+	seen := filepath.Join(t.TempDir(), "seen")
+	t.Setenv("SEEN", seen)
+	h.Omp = wrapEnv(t, h.Omp)
+	if _, err := RunAttempt(context.Background(), x, 1, h); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(seen); strings.TrimSpace(string(b)) != "installed" {
+		t.Fatalf("the harness saw %q", b)
+	}
+	x.Setup = "echo nope >&2; exit 3"
+	if _, err := RunAttempt(context.Background(), x, 1, h); err == nil || !strings.Contains(err.Error(), "nope") {
+		t.Fatalf("a failing setup must stop the Attempt, naming its output: %v", err)
+	}
+}
+
+// envScript returns a script that sets one more variable before running bin.
+func envScript(t *testing.T, bin, kv string) string {
+	t.Helper()
+	w := filepath.Join(t.TempDir(), "omp")
+	os.WriteFile(w, []byte("#!/bin/sh\n"+kv+" exec "+bin+" \"$@\"\n"), 0o755)
+	return w
+}

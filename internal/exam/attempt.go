@@ -127,6 +127,9 @@ func RunAttempt(ctx context.Context, x Exercise, number int, h Harness) (Attempt
 	if err != nil {
 		return a, err
 	}
+	if err := runSetup(ctx, work, env, x.Setup); err != nil {
+		return a, err
+	}
 	wall, turns := h.Wall, h.Turns
 	if wall <= 0 {
 		wall = DefaultWall
@@ -208,8 +211,9 @@ func RunAttempt(ctx context.Context, x Exercise, number int, h Harness) (Attempt
 	dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer dcancel()
 	if _, err := runGit(dctx, work, "add", "-A"); err == nil {
-		a.Diff, _ = runGit(dctx, work, "diff", "--cached", "--binary", "HEAD")
-		if names, err := runGit(dctx, work, "diff", "--cached", "--name-only", "HEAD"); err == nil {
+		// Against the Exercise's parent, not HEAD: an Attempt that commits its work has still left it.
+		a.Diff, _ = runGit(dctx, work, "diff", "--cached", "--binary", x.Parent)
+		if names, err := runGit(dctx, work, "diff", "--cached", "--name-only", x.Parent); err == nil {
 			for _, n := range strings.Split(strings.TrimSpace(names), "\n") {
 				if n != "" {
 					a.Files = append(a.Files, n)
@@ -220,7 +224,8 @@ func RunAttempt(ctx context.Context, x Exercise, number int, h Harness) (Attempt
 	return a, nil
 }
 
-// shallowClone makes dir a repository holding only commit: nothing after it and nothing before it, no remote.
+// shallowClone makes dir a repository holding only commit: nothing after it and nothing before it, no remote. fetch
+// leaves FETCH_HEAD, which names the repo it fetched from; it goes too, or an Attempt could read the history there.
 func shallowClone(ctx context.Context, repo, commit, dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -234,6 +239,35 @@ func shallowClone(ctx context.Context, repo, commit, dir string) error {
 		if _, err := runGit(ctx, dir, args...); err != nil {
 			return fmt.Errorf("exercise at %.12s: %w", commit, err)
 		}
+	}
+	if err := os.Remove(filepath.Join(dir, ".git", "FETCH_HEAD")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// SetupTimeout is how long an Exercise's setup command may run.
+const SetupTimeout = 5 * time.Minute
+
+// runSetup runs an Exercise's setup command with sh -c in dir, in env: what the tree needs and git does not hold
+// (installed dependencies). Its error says how it failed and its last output.
+func runSetup(ctx context.Context, dir string, env []string, command string) error {
+	if command == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, SetupTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	cmd.Dir = dir
+	cmd.Env = env
+	cmd.WaitDelay = 5 * time.Second
+	var out tail
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("setup %q took more than %s", command, SetupTimeout)
+		}
+		return fmt.Errorf("setup %q: %w: %s", command, err, out.String())
 	}
 	return nil
 }
