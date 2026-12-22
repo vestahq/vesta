@@ -40,7 +40,9 @@ type MetricsReply struct {
 	GPUUnusable string `json:"gpu_unusable"`
 	// Foreign is the warning of GET /status: card memory held outside Vesta keeps growing or blocks a Recipe; null when not.
 	Foreign *ForeignVRAM `json:"foreign"`
-	Aliases []string     `json:"aliases"`
+	// VRAMUsers is who holds the card memory now; null when the Host cannot say (see VRAMUsers).
+	VRAMUsers *VRAMUsers `json:"vram_users"`
+	Aliases   []string   `json:"aliases"`
 	// Memory is how the Host counts its card memory (see StatusReply.Memory).
 	Memory gpumem.View                `json:"memory"`
 	Speeds map[string]telemetry.Speed `json:"speeds"`
@@ -83,6 +85,7 @@ func metrics(ctx context.Context, d Deps, window string, since time.Time) (Metri
 		GPULost:     gpuLost(d),
 		GPUUnusable: gpuUnusable(d),
 		Foreign:     d.Foreign.View(ctx, d),
+		VRAMUsers:   d.Foreign.Users(ctx, d),
 		Aliases:     []string{},
 		Memory:      memoryView(d),
 		Speeds:      map[string]telemetry.Speed{},

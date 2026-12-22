@@ -3,16 +3,28 @@ package control
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/vestahq/vesta/internal/cookbook"
 	"github.com/vestahq/vesta/internal/fit"
 	"github.com/vestahq/vesta/internal/httpjson"
+	"github.com/vestahq/vesta/internal/telemetry"
 )
 
 // fitRoutes registers GET /fit, which answers whether a model fits this Host's card.
 func fitRoutes(mux *http.ServeMux, d Deps) {
 	mux.HandleFunc("GET /fit", fitRoute(d))
 }
+
+// FitReply is the GET /fit body: the Answer, with the largest processes outside Vesta that hold card memory now, largest
+// first; absent when the Host cannot say. Detail names them too.
+type FitReply struct {
+	fit.Answer
+	Others []telemetry.Holder `json:"others,omitempty"`
+}
+
+// fitOthers is how many processes outside Vesta GET /fit names.
+const fitOthers = 5
 
 func fitRoute(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -26,7 +38,12 @@ func fitRoute(d Deps) http.HandlerFunc {
 			writeError(w, fitStatus(err), err)
 			return
 		}
-		httpjson.Write(w, http.StatusOK, withUnusable(a, gpuUnusable(d)))
+		reply := FitReply{Answer: withUnusable(a, gpuUnusable(d))}
+		if u := d.Foreign.Users(r.Context(), d); u != nil && len(u.Others) > 0 {
+			reply.Others = u.Others[:min(len(u.Others), fitOthers)]
+			reply.Detail = strings.TrimPrefix(reply.Detail+"; other processes hold the card: "+u.Sentence(fitOthers), "; ")
+		}
+		httpjson.Write(w, http.StatusOK, reply)
 	}
 }
 

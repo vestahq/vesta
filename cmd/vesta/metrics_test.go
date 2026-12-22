@@ -134,3 +134,24 @@ func TestPrintMetricsSaysWhenTheCardIsShared(t *testing.T) {
 		}
 	}
 }
+
+func TestPrintMetricsListsWhoHoldsTheCardOutsideVesta(t *testing.T) {
+	var out strings.Builder
+	printVRAMUsers(&out, &control.VRAMUsers{
+		Others:    []telemetry.Holder{{PID: 2214, Name: "gnome-shell", Bytes: 7600 << 20, Kind: "graphics"}},
+		Rest:      300 << 20,
+		RestCount: 4,
+	}, "VRAM")
+	got := out.String()
+	for _, want := range []string{"VRAM held outside Vesta:", "gnome-shell", "7.4 GiB", "graphics", "pid 2214", "4 more", "300.0 MiB"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output missing %q:\n%s", want, got)
+		}
+	}
+	out.Reset()
+	printVRAMUsers(&out, nil, "VRAM")
+	printVRAMUsers(&out, &control.VRAMUsers{Others: []telemetry.Holder{}}, "VRAM")
+	if out.Len() != 0 {
+		t.Errorf("a Host that cannot say printed %q", out.String())
+	}
+}

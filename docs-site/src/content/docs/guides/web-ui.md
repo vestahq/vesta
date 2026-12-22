@@ -38,7 +38,8 @@ Free the GPU, and says it has no GPU in their place. Its Models view, when no re
 names them and the closest cards that have recipes.
 
 **Fleet.** The first entry of the Host switcher shows every Host at once: a card per Host in the rail, a VRAM chart per Host,
-the speed charts and one requests table. Local answers get the speed tiles and the charts. Calls to a Provider that the
+the speed charts and one requests table. Under a Host's VRAM meter its card lists the processes outside Vesta that hold
+card memory, largest first (a desktop shell that leaks shows here), when the Host can say. Local answers get the speed tiles and the charts. Calls to a Provider that the
 Harnesses reported sit in a table of their own, because Vesta has no decode speed for them, and join the first-token chart
 only when you ask.
 

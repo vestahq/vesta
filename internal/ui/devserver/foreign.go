@@ -31,8 +31,10 @@ func fakeForeign() *control.Foreign {
 	}
 	return &control.Foreign{Holders: func(context.Context) ([]telemetry.Holder, error) {
 		return []telemetry.Holder{
-			{PID: 2214, Name: "gnome-shell", Bytes: 3*gib/2 + gib/4},
-			{PID: 4310, Name: "firefox", Bytes: gib / 4},
+			{PID: 2214, Name: "gnome-shell", Bytes: 3*gib/2 + gib/4, Kind: "graphics"},
+			{PID: 4310, Name: "firefox", Bytes: gib / 4, Kind: "graphics"},
+			{PID: 5120, Name: "sunshine", Bytes: 600 << 20, Kind: "compute+graphics"},
+			{PID: 5900, Name: "WebKitWebProcess", Bytes: 180 << 20, Kind: "graphics"},
 		}, nil
 	}}
 }
