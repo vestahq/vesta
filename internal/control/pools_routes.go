@@ -3,14 +3,11 @@ package control
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -24,7 +21,6 @@ import (
 	"github.com/vestahq/vesta/internal/peerapi"
 	"github.com/vestahq/vesta/internal/quota"
 	"github.com/vestahq/vesta/internal/roles"
-	"github.com/vestahq/vesta/internal/strictjson"
 	"github.com/vestahq/vesta/internal/telemetry"
 )
 
@@ -156,6 +152,7 @@ type MemberExam struct {
 func poolsRoutes(mux *http.ServeMux, d Deps) {
 	mux.HandleFunc("GET /pools", poolsRoute(d))
 	mux.HandleFunc("POST /pools/order", poolsOrderRoute(d))
+	mux.HandleFunc("POST /pools/edit", poolsEditRoute(d))
 }
 
 func poolsRoute(d Deps) http.HandlerFunc {
@@ -592,11 +589,13 @@ func mergeStepUse(hosts [][]PoolReport, name string) []telemetry.StepUse {
 type orderRequest struct {
 	Pool    string   `json:"pool"`
 	Members []string `json:"members"`
+	// IncludeLocalChanges lets the commit take the uncommitted changes vesta/pools.json already has.
+	IncludeLocalChanges bool `json:"include_local_changes"`
 }
 
 // poolsOrderRoute is POST /pools/order: it rewrites the member order of a Pool in this Host's Cookbook's
-// vesta/pools.json and commits it, the owner's act on a proposal. The members must be the Pool's own, once each; a
-// Pool the Cookbook's pools.json does not hold (a Registry's) is a 404.
+// vesta/pools.json and commits it, the owner's act on a proposal, through editPool as POST /pools/edit does. The
+// members must be the Pool's own, once each; a Pool the Cookbook's pools.json does not hold (a Registry's) is a 404.
 func poolsOrderRoute(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if d.Drafts == nil {
@@ -607,53 +606,15 @@ func poolsOrderRoute(d Deps) http.HandlerFunc {
 		if !decode(w, r, &req) {
 			return
 		}
-		path := filepath.Join(d.Host.Cookbook, "vesta", "pools.json")
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			writeError(w, http.StatusNotFound, fmt.Errorf("this Host's Cookbook has no vesta/pools.json: %w", err))
+		reply, fail := editPool(r.Context(), d, poolEdit{Name: req.Pool, IncludeLocal: req.IncludeLocalChanges,
+			Make: func(cur cookbook.Pool) (cookbook.Pool, string, *editFailure) {
+				p, fail := reordered(req.Pool, cur, req.Members)
+				return p, fmt.Sprintf("Pool %s: order %s", req.Pool, strings.Join(req.Members, ", ")), fail
+			}})
+		if fail != nil {
+			httpjson.Write(w, fail.status, fail.body)
 			return
 		}
-		var pools map[string]cookbook.Pool
-		if err := strictjson.Decode(raw, &pools); err != nil {
-			writeError(w, http.StatusInternalServerError, fmt.Errorf("vesta/pools.json: %w", err))
-			return
-		}
-		pool, ok := pools[req.Pool]
-		if !ok {
-			writeError(w, http.StatusNotFound, fmt.Errorf("this Host's Cookbook's pools.json has no Pool %q", req.Pool))
-			return
-		}
-		byName := map[string]cookbook.PoolMember{}
-		for _, m := range pool.Members {
-			byName[m.String()] = m
-		}
-		if len(req.Members) != len(pool.Members) {
-			writeError(w, http.StatusBadRequest, fmt.Errorf("members must be the %d members of %s, once each", len(pool.Members), req.Pool))
-			return
-		}
-		ordered := make([]cookbook.PoolMember, 0, len(req.Members))
-		for _, n := range req.Members {
-			m, ok := byName[n]
-			if !ok {
-				writeError(w, http.StatusBadRequest, fmt.Errorf("%q is no member of %s, or is listed twice", n, req.Pool))
-				return
-			}
-			delete(byName, n)
-			ordered = append(ordered, m)
-		}
-		pool.Members = ordered
-		pools[req.Pool] = pool
-		out, err := json.MarshalIndent(pools, "", "  ")
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
-			return
-		}
-		commit, pushErr, err := d.Drafts.Commit(r.Context(), "vesta/pools.json", append(out, '\n'),
-			fmt.Sprintf("Pool %s: order %s", req.Pool, strings.Join(req.Members, ", ")))
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
-			return
-		}
-		httpjson.Write(w, http.StatusOK, saveAuditionReply{Commit: commit, PushError: errText(pushErr)})
+		httpjson.Write(w, http.StatusOK, reply)
 	}
 }

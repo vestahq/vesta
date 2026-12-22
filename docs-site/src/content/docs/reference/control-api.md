@@ -195,9 +195,52 @@ request, `{class, requests, rerouted, ok, errors, cancelled, rerouted_ok, rerout
 
 ### `POST /pools/order`
 
-`{pool, members}`: rewrites the order of a Pool's members in this Host's Cookbook's `vesta/pools.json` and commits it,
-replying `{commit, push_error}`. `members` must be the Pool's own members, once each (400 otherwise); a Pool that file
-does not hold is a 404. It is what *Apply proposed order* in the Pools view calls.
+`{pool, members, include_local_changes}`: rewrites the order of a Pool's members in this Host's Cookbook's `vesta/pools.json`
+and commits it, through the same code as `POST /pools/edit` (the rules below hold, except that no `base` is checked) and with
+its reply. `members` must be the Pool's own members, once each (400 otherwise); a Pool that file does not hold is a 404. A
+file with changes that are not committed is a 409 `local_changes` unless `include_local_changes` is true. It is what *Apply
+proposed order* in the Pools view calls.
+
+### `POST /pools/edit`
+
+Replaces one whole Pool in this Host's Cookbook's `vesta/pools.json`, commits that file and pushes it, then has this Host load
+the Cookbook at once. It edits only this Host's own Cookbook: a Pool that file does not hold (a Registry's) is a 404, and a Host
+that does not write its Cookbook answers 503. It never creates, renames or deletes a Pool.
+
+```json
+{
+  "pool": "auto", "base": "sha256:9d1f…", "dry": false, "include_local_changes": false,
+  "members": ["glimmer", "inkling", {"plan": "max", "model": "claude-sonnet-5-5"}],
+  "strategies": ["step?"], "min_verdicts": 5, "unknown": "keep", "reserve": false
+}
+```
+
+`members`, `strategies`, `min_verdicts`, `unknown` and `reserve` are the Pool as it is to be written: what is left out is
+cleared, not kept. `base` is required: the hash of the Pool's entry in the file when the editor loaded it (`sha256:` and the
+hash of the entry's bytes as the file holds them). Only that Pool's entry is replaced; the other entries keep their bytes and
+their order, and the new entry is written on one line when the old one was, else indented like its key.
+
+Before it writes, in this order:
+
+- **Uncommitted changes in `vesta/pools.json`:** 409 `{error, code: "local_changes", now: {diff}}`, `diff` being git's, unless
+  `include_local_changes` is true, which commits them with the edit.
+- **The entry is not the one `base` hashes:** 409 `{error, code: "stale", now: {base, pool}}`, with the Pool as the file holds
+  it now. An edit of another Pool does not make `base` stale.
+- **The check:** the Catalog is checked as `vesta cookbook check` does with the new file, and a problem the file already had
+  is not counted. Any other is a 400 `{error, problems}`, each problem `vesta cookbook check`'s own sentence.
+
+`dry` runs all of that and writes nothing. Reply `200`:
+
+```json
+{"commit": "a1b2c3…", "push_error": "", "problems": [], "diff": "--- a/vesta/pools.json\n+++ b/vesta/pools.json\n…", "base": "sha256:77ee…"}
+```
+
+`diff` is the change to the file in unified form. `problems` is empty unless `dry` is true (a change with problems is a 400
+otherwise). `base` is the hash of the Pool's entry as the file holds it after the call, to start the next edit from; after a
+`dry` run it is the current one. `commit` is `""` for a `dry` run and for a change the file already held. A push that fails
+(no upstream, a remote that refuses, a rebase that conflicts) leaves the commit on this Host and says why in `push_error`;
+`reload_error` appears when this Host could not load what it committed (its watcher tries again). Other Hosts have the
+change when their Cookbook pulls it. The web UI may call it.
 
 ### `POST /pools/explain`
 

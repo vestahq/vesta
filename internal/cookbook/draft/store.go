@@ -249,6 +249,20 @@ func (s *Store) Commit(ctx context.Context, rel string, data []byte, msg string)
 	return commit, pushErr, nil
 }
 
+// Uncommitted reports whether the Cookbook file rel (a slash path inside the checkout) differs from HEAD, staged or
+// not, or is untracked, and gives git's diff of it against HEAD (empty for an untracked file).
+func (s *Store) Uncommitted(ctx context.Context, rel string) (dirty bool, diff string, err error) {
+	if !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return false, "", fmt.Errorf("%w: %s is outside the Cookbook", ErrInvalid, rel)
+	}
+	status, err := s.gitOut(ctx, "status", "--porcelain", "--", rel)
+	if err != nil || status == "" {
+		return false, "", shortGit(err)
+	}
+	diff, _ = s.gitOut(ctx, "diff", "HEAD", "--", rel)
+	return true, diff, nil
+}
+
 // commitFile is Commit without the push: it returns "" when the file already holds data.
 func (s *Store) commitFile(ctx context.Context, rel string, data []byte, msg string) (string, error) {
 	s.mu.Lock()
