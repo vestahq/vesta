@@ -32,6 +32,7 @@
 <link rel="modulepreload" href="exams.js">
 <link rel="modulepreload" href="evidence.js">
 <link rel="modulepreload" href="hosts.js">
+<link rel="modulepreload" href="pairing.js">
 <link rel="modulepreload" href="fleet.js">
 <link rel="modulepreload" href="theme.js">
 <link rel="modulepreload" href="contours.js">
@@ -51,7 +52,35 @@
   <section class="card pair-card" aria-labelledby="pair-h">
     <h1 id="pair-h">vesta</h1>
     <p id="pair-msg" role="status" aria-live="polite">Pairing this browser…</p>
-    <p class="fine" id="pair-hint" hidden>On the host, run <code>vesta ui pair NAME</code> and open the link it prints.</p>
+    <div id="pair-body" hidden>
+      <dl class="pair-host">
+        <div><dt class="label">Host</dt><dd class="mono" id="pair-host"></dd></div>
+        <div><dt class="label">Address</dt><dd class="mono" id="pair-addr"></dd></div>
+      </dl>
+      <section class="pair-local" id="pair-local" aria-labelledby="pair-local-h" hidden>
+        <h2 class="label" id="pair-local-h">This page is open on <span id="pair-hostname"></span> itself</h2>
+        <button type="button" class="btn primary" id="pair-here">Pair this browser</button>
+        <details class="pair-other">
+          <summary>Pair another device</summary>
+          <label class="fine" for="pair-other-name">Name for the other device</label>
+          <div class="pbox"><input class="pinput mono" id="pair-other-name" type="text" value="phone" maxlength="64" spellcheck="false" autocapitalize="off" autocomplete="off"></div>
+          <button type="button" class="btn sm" id="pair-make">Show a link and QR code</button>
+          <div class="pair-link" id="pair-link" hidden></div>
+        </details>
+      </section>
+      <section class="pair-term" aria-labelledby="pair-term-h">
+        <h2 class="label" id="pair-term-h">In a terminal on the Host</h2>
+        <label class="fine" for="pair-name">Name for this browser</label>
+        <div class="pbox"><input class="pinput mono" id="pair-name" type="text" value="browser" maxlength="64" spellcheck="false" autocapitalize="off" autocomplete="off"></div>
+        <div class="pair-cmd"><pre class="argv" id="pair-cmd-box"><code id="pair-cmd">vesta ui pair browser</code></pre><button type="button" class="btn sm" id="pair-copy">Copy</button></div>
+        <p class="fine">Open the link it prints in this browser. It works once, for 10 minutes.</p>
+      </section>
+      <section class="pair-peers" id="pair-peers" aria-labelledby="pair-peers-h" hidden>
+        <h2 class="label" id="pair-peers-h">Already paired with another Host?</h2>
+        <p class="fine">Open it and this browser is handed over with one click.</p>
+        <div class="pair-peer-list" id="pair-peer-list"></div>
+      </section>
+    </div>
   </section>
 </main>
 

@@ -350,10 +350,12 @@ Host whose executor has no berthd.
 | Route | Body or query | Reply |
 | --- | --- | --- |
 | `POST /clients` | `{"name", "harness"}` | `{name, key_path}`; the token is in that file, never in the reply |
-| `DELETE /clients/{name}` | | `{removed, named_in}`: the files still naming its key |
+| `DELETE /clients/{name}` | | `{removed, named_in, peers}`: the files still naming its key, and, for a `web` client or a name this Host does not hold, what each peer answered to removing it (`{host, removed, error}`; empty for any other Client) |
 | `POST /clients/sync` | | the list of findings after writing the Harness configs |
 | `GET /clients/check` | | the list of findings, `{level, harness, message, client, host}` each (the CLI wraps them as `{ok, findings}`) |
 | `POST /ui/pair` | `{"name"}` | `{name, urls, expires, loopback_only}` (`loopback_only` when no URL is one another device reaches); not available to the web UI |
+| `POST /ui/handoff` | `{"name"}` | `{code, expires}`: a code for a web client of that name, valid for a minute. Peer Hosts only (a web client of another Host asks to be handed over); a name held by another Client is 409 |
+| `POST /ui/revoke` | `{"name"}` | `{removed}`: removes the web client and nothing else. Peer Hosts only |
 | `GET /hosts` | | `{self, hosts, version}`: this Host and its peers |
 | `POST /hosts` and `/hosts/{name}/…` | the join protocol | used by `vesta host add` and `peer join` over SSH: not for hand use |
 | `DELETE /hosts/{name}` | | removes a peer |

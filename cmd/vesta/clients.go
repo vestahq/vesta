@@ -12,6 +12,7 @@ import (
 
 	"github.com/vestahq/vesta/internal/clients"
 	"github.com/vestahq/vesta/internal/config"
+	"github.com/vestahq/vesta/internal/control"
 	"github.com/vestahq/vesta/internal/fleet"
 )
 
@@ -121,7 +122,8 @@ func clientsRm(args []string, out io.Writer) error {
 	}
 	name := args[0]
 	var reply struct {
-		NamedIn []string `json:"named_in"`
+		NamedIn []string             `json:"named_in"`
+		Peers   []control.PeerRevoke `json:"peers"`
 	}
 	if err := call(http.MethodDelete, "/clients/"+url.PathEscape(name), nil, &reply); err != nil {
 		return err
@@ -129,10 +131,22 @@ func clientsRm(args []string, out io.Writer) error {
 	if reply.NamedIn == nil {
 		reply.NamedIn = []string{}
 	}
+	if reply.Peers == nil {
+		reply.Peers = []control.PeerRevoke{}
+	}
 	if jsonOut {
-		return printJSON(out, map[string]any{"removed": name, "named_in": reply.NamedIn})
+		return printJSON(out, map[string]any{"removed": name, "named_in": reply.NamedIn, "peers": reply.Peers})
 	}
 	fmt.Fprintf(out, "removed %s\n", name)
+	// A web client is removed on every Host of the Fleet; one that could not be asked keeps it until rm runs there.
+	for _, p := range reply.Peers {
+		switch {
+		case p.Error != "":
+			fmt.Fprintf(out, "warn: %s\n  if %s was paired there, run vesta clients rm %s on it\n", p.Error, name, name)
+		case p.Removed:
+			fmt.Fprintf(out, "removed %s on %s\n", name, p.Host)
+		}
+	}
 	if len(reply.NamedIn) > 0 {
 		fmt.Fprintf(out, "warn: these files still name its key; remove its entry from them, or add a Client for the Harness and run vesta clients sync:\n")
 		for _, f := range reply.NamedIn {

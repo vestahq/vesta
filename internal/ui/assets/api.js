@@ -1,8 +1,8 @@
 // The only module that talks to the network. Paths are relative to /ui/api and every request is same-origin, so the
-// pairing cookie is sent automatically. While a peer is on screen (setHost), every call but /pair and /hosts goes to
+// pairing cookie is sent automatically. While a peer is on screen (setHost), every call but the pairing ones and /hosts goes to
 // /ui/api/hosts/<peer>/…, which the serving Host forwards.
 const BASE = "/ui/api";
-const SELF_ONLY = ["/pair", "/hosts"];
+const SELF_ONLY = ["/pair", "/pair/local", "/pair/link", "/handoff", "/hosts"];
 
 let host = "";
 

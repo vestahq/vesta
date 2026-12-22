@@ -821,6 +821,34 @@ try {
   const state = await pairCtx.storageState();
   await pairCtx.close();
 
+  // The not-paired screen: which Host this is and where, the command to copy with a name that follows the field, the
+  // Fleet's other Hosts to be handed over from, and, since the dev server is reached at 127.0.0.1, the button that pairs
+  // this browser without the terminal and the link with its QR code for another device.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: "dark" });
+    const p = await ctx.newPage();
+    await p.goto(base);
+    await p.locator("#pair-body").waitFor({ state: "visible", timeout: 15000 });
+    check((await p.textContent("#pair-host")) === "dev" && (await p.textContent("#pair-addr")) === new URL(base).host,
+      "the not-paired screen names the Host and the address it was opened at");
+    const first = (await p.textContent("#pair-cmd")) ?? "";
+    check(/^vesta ui pair [a-z0-9-]+$/.test(first), `the not-paired screen shows the command to copy (got "${first}")`);
+    await p.fill("#pair-name", "My Phone");
+    check((await p.textContent("#pair-cmd")) === "vesta ui pair my-phone", "the command follows the name field");
+    check((await p.locator("#pair-peer-list a").count()) > 0 && (await p.locator("#pair-peer-list a").first().getAttribute("href"))?.endsWith("#handoff=dev"),
+      "the not-paired screen links to the Fleet's other Hosts, each handing the browser over");
+    check(await p.locator("#pair-local").isVisible(), "a page opened on the Host itself offers to pair without the terminal");
+    await p.click(".pair-other > summary");
+    await p.click("#pair-make");
+    await p.locator("#pair-link svg").waitFor({ timeout: 15000 });
+    check((await p.textContent("#pair-link")).includes("/ui/pair#code="), "the link for another device comes with its QR code");
+    await p.screenshot({ path: path.join(outDir, "not-paired-dark.png"), fullPage: true });
+    await p.click("#pair-here");
+    await p.locator("#app-view").waitFor({ state: "visible", timeout: 15000 });
+    check((await p.textContent("#host"))?.includes("dev"), "Pair this browser pairs it and shows the app");
+    await ctx.close();
+  }
+
   // Streams: a hidden tab holds none (a browser allows six connections per origin on HTTP/1.1, and forgotten tabs would
   // starve the one on screen), a shown one reopens them, and a stream that went quiet is replaced. EventSource is wrapped
   // to count the open ones; document.hidden and Date.now are overridden, since headless Chromium never hides a page.

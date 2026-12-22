@@ -143,6 +143,25 @@ func TestClientsRmListsFilesThatStillNameTheKey(t *testing.T) {
 	}
 }
 
+// A web client removed on the Fleet says which Hosts removed it and which could not be asked, and where to run rm.
+func TestClientsRmSaysWhatEachPeerAnswered(t *testing.T) {
+	fakeControl(t, map[string]http.HandlerFunc{
+		"DELETE /clients/laptop": func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, `{"removed":"laptop","named_in":[],"peers":[`+
+				`{"host":"kelymaster","removed":true},{"host":"vicuna","removed":false},`+
+				`{"host":"guanaco","removed":false,"error":"guanaco did not answer: refused"}]}`)
+		},
+	})
+	var out bytes.Buffer
+	if err := clientsRm([]string{"laptop"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	want := "removed laptop\nremoved laptop on kelymaster\nwarn: guanaco did not answer: refused\n  if laptop was paired there, run vesta clients rm laptop on it\n"
+	if out.String() != want {
+		t.Fatalf("output = %q, want %q", out.String(), want)
+	}
+}
+
 func TestClientsRmReportsMissingClient(t *testing.T) {
 	fakeControl(t, map[string]http.HandlerFunc{
 		"DELETE /clients/nobody": func(w http.ResponseWriter, r *http.Request) {

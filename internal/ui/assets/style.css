@@ -132,9 +132,33 @@ h1, h2, h3, h4 { margin: 0; }
 
 /* Pairing view */
 .pair { min-height: 100vh; display: grid; place-items: center; padding: var(--space-4); }
-.pair-card { width: min(440px, 100%); padding: var(--space-6); }
+.pair-card { width: min(480px, 100%); padding: var(--space-6); }
 .pair-card h1 { font-size: var(--text-xl); font-weight: 600; margin-bottom: var(--space-3); }
 .pair-card p { margin: 0 0 var(--space-3); color: var(--fg-2); }
+.pair-card section { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--border); }
+.pair-card section > .label { margin: 0 0 var(--space-2); }
+.pair-card section > .btn { margin-top: var(--space-2); }
+.pair-host { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); margin: var(--space-4) 0 0; }
+.pair-host dt { margin-bottom: 2px; }
+.pair-host dd { margin: 0; font-size: var(--text-base); color: var(--fg); overflow-wrap: anywhere; }
+.pair-card label.fine { display: block; margin-bottom: 4px; }
+.pair-cmd { display: flex; align-items: stretch; gap: var(--space-2); margin: var(--space-2) 0 var(--space-3); }
+.pair-cmd .argv { flex: 1; min-width: 0; display: flex; align-items: center; color: var(--fg); }
+.pair-cmd .btn { min-width: 0; }
+.pair-other { margin-top: var(--space-3); }
+.pair-other > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: var(--text-sm); font-weight: 600; color: var(--fg-2); }
+.pair-other[open] > summary { margin-bottom: var(--space-2); }
+.pair-other .btn { margin-top: var(--space-2); }
+.pair-link { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: var(--space-3); align-items: start; margin-top: var(--space-3); }
+.pair-qr { width: 148px; height: 148px; padding: 6px; border-radius: var(--radius-sm); background: #f4efe2; color: #070b14; }
+.pair-qr svg { display: block; width: 100%; height: 100%; }
+.pair-url { display: block; margin-bottom: var(--space-2); font-size: var(--text-xs); color: var(--fg-2); overflow-wrap: anywhere; }
+.pair-peer-list { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pair-peer-list .btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+@media (max-width: 480px) {
+  .pair-link { grid-template-columns: minmax(0, 1fr); }
+  .pinput { font-size: 16px; }
+}
 
 /* Layout */
 .app {
@@ -1106,6 +1130,7 @@ td { border-bottom-color: var(--border); }
 
 /* Boxes that stay boxes: a message that replaces a view, the pairing card, the Host menu. */
 .hostmsg, .pair-card { border: 1px solid var(--border); background: var(--surface); padding: var(--space-6); }
+@media (max-width: 480px) { .pair-card { padding: var(--space-4); } }
 .hostmsg.panel { border-top: 1px solid var(--border); }
 
 /* Models: a ranked table across the page, the selected model's strip and Recipes under it. */

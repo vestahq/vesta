@@ -14,9 +14,28 @@ vesta ui pair deck
 
 The command prints a URL and a QR code. Open the URL on the device within 10 minutes; the code works once. The device
 then holds a `web` client cookie, valid for a year. Pairing the same name again replaces its cookie. Remove a device with
-`vesta clients rm deck`; it loses access within about 2 seconds. The URL names an address the device can reach: a tailnet
-or LAN address of `listen` comes before a loopback one. When `listen` holds only loopback addresses the command says so:
-open the link on the Host itself, or from another machine through `ssh -L 7700:127.0.0.1:7700 HOST`.
+`vesta clients rm deck`; it loses access within about 2 seconds. The URL names an
+address the device can reach: a tailnet or LAN address of `listen` comes before a loopback one. When `listen` holds only
+loopback addresses the command says so: open the link on the Host itself, or from another machine through
+`ssh -L 7700:127.0.0.1:7700 HOST`.
+
+A browser that is not paired sees a page that says which Host it is (name and the address it was opened at) and the
+command to copy, `vesta ui pair NAME`, with a name for this browser that no client holds yet; edit the name and the
+command follows.
+
+**Pair without the terminal.** When the page is opened on the Host itself, at `http://127.0.0.1:7700/ui/` or
+`http://localhost:7700/ui/`, it also shows **Pair this browser**, which pairs it at once, and **Pair another device**, which
+shows the same link and QR code `vesta ui pair` prints. The button is never offered to another address: not the Host's LAN
+or tailnet address, not through a reverse proxy or a tunnel that adds its own headers. Anyone who can open the
+Host's loopback port can use it, so on a machine with other users pair with the command instead.
+
+**Pair once for the whole Fleet.** A browser stays paired by Host: its cookie belongs to the address it was opened at.
+When the Host asks to pair and this browser is already paired with another Host of the Fleet, the page lists those Hosts
+under **Already paired with another Host?**. Pick one and the browser is handed over: that Host asks this one for a
+one-minute code, and the browser comes back paired under the same name, with a cookie of its own for a year. One click
+per Host and browser; no command. A name that is already a Client of another kind on the Host is refused and the page
+says so. Hosts of the Fleet need the same vesta. Removing a browser with `vesta clients rm NAME` removes it on every
+Host of the Fleet that answers, and says which one did not so the command can be run there.
 
 **Telemetry.** The page shows the Host's VRAM with GPU power, temperature, load and host RAM, its Deployments with Start and
 Stop, the speed and first-token charts, and the recent requests. The table filters by Local or Provider, Host and Pool,

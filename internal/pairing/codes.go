@@ -29,15 +29,22 @@ func New(now func() time.Time) *Codes {
 	return &Codes{now: now, codes: map[string]entry{}}
 }
 
+// HandoffTTL is how long a code a Host hands to its browser for a peer Host stays valid: the browser is sent to the
+// peer at once, so it need not outlive the redirect.
+const HandoffTTL = time.Minute
+
 // Create returns a new code for name and its expiry. A code already pending for name is dropped, so asking
 // again replaces it. Expired codes are swept.
-func (c *Codes) Create(name string) (string, time.Time) {
+func (c *Codes) Create(name string) (string, time.Time) { return c.CreateFor(name, TTL) }
+
+// CreateFor is Create with a code that lives for ttl.
+func (c *Codes) CreateFor(name string, ttl time.Duration) (string, time.Time) {
 	raw := make([]byte, 16)
 	_, _ = rand.Read(raw) // crypto/rand.Read does not fail on supported platforms since Go 1.24
 	code := base64.RawURLEncoding.EncodeToString(raw)
 
 	now := c.now()
-	expires := now.Add(TTL)
+	expires := now.Add(ttl)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()

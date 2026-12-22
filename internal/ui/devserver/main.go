@@ -583,7 +583,7 @@ func run() error {
 	if *fixture == fixtureNoGPU {
 		cards = nil
 	}
-	h := config.Host{Name: host, Cookbook: cookbookDir, Cards: cards, Store: filepath.Join(dir, "store"), Yield: []string{"idol-demo.service"}}
+	h := config.Host{Name: host, Cookbook: cookbookDir, Cards: cards, Listen: []string{*listen}, Store: filepath.Join(dir, "store"), Yield: []string{"idol-demo.service"}}
 	if err := writeStore(h.Store); err != nil {
 		return err
 	}
