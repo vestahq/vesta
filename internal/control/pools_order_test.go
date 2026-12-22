@@ -19,6 +19,8 @@ func TestPoolsOrderRewritesOnlyTheNamedPoolsOrderAndCommitsIt(t *testing.T) {
 	if err := os.WriteFile(path, []byte(in), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	f.Git(t, "add", "vesta/pools.json")
+	f.Git(t, "commit", "-q", "-m", "hand-ordered pools")
 	if rec := send(t, h, http.MethodPost, "/pools/order", `{"pool":"auto","members":["b","a"]}`); rec.Code != http.StatusOK {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}

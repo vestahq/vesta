@@ -12,6 +12,7 @@ var browserRoutes = map[string]bool{
 	"GET /fit":            true,
 	"GET /pools":          true,
 	"POST /pools/order":   true,
+	"POST /pools/edit":    true,
 	"POST /pools/explain": true,
 	"GET /plans":          true,
 	"GET /roles":          true,
