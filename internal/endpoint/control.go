@@ -49,7 +49,7 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	token := tokenFrom(r.Context())
-	inner := r.Clone(control.WithAuthorizer(ctx, func() bool {
+	inner := r.Clone(control.WithAuthorizer(control.WithPeerCall(ctx), func() bool {
 		c, ok := s.deps.Keys.Lookup(token)
 		return ok && c.Harness == "peer"
 	}))

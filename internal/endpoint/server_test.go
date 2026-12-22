@@ -30,6 +30,14 @@ func (k fakeKeys) Lookup(token string) (clients.Client, bool) {
 	return c, ok
 }
 
+func (k fakeKeys) List() []clients.Client {
+	var out []clients.Client
+	for _, c := range k {
+		out = append(out, c)
+	}
+	return out
+}
+
 type fakeManager struct {
 	status    deploy.Status
 	err       error         // every Acquire after failFirst fails with it

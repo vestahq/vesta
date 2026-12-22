@@ -20,6 +20,7 @@ import (
 	"github.com/vestahq/vesta/internal/endpoint"
 	"github.com/vestahq/vesta/internal/exam"
 	"github.com/vestahq/vesta/internal/executor"
+	"github.com/vestahq/vesta/internal/explain"
 	"github.com/vestahq/vesta/internal/fit"
 	"github.com/vestahq/vesta/internal/fleet"
 	"github.com/vestahq/vesta/internal/install"
@@ -123,6 +124,10 @@ func Build(a Adapters) (Handlers, error) {
 		ExamRuns:     a.ExamRuns,
 		Daemon:       a.Daemon,
 	}
+	var ep *endpoint.Server // built below, once the control API it serves to peers exists
+	cdeps.Explain = func(ctx context.Context, req explain.Request, peer bool) (explain.Reply, error) {
+		return ep.Explain(ctx, req, peer)
+	}
 	ctl := control.Handler(cdeps)
 	mux := http.NewServeMux()
 	mux.Handle("/ui/", ui.Handler(ui.Deps{
@@ -134,7 +139,7 @@ func Build(a Adapters) (Handlers, error) {
 		Fleet:    a.Fleet,
 		Version:  a.Version,
 	}))
-	mux.Handle("/", endpoint.New(endpoint.Deps{
+	ep = endpoint.New(endpoint.Deps{
 		Host:        a.Host,
 		Catalog:     a.Catalog,
 		CookbookDir: a.Host.Cookbook,
@@ -162,7 +167,8 @@ func Build(a Adapters) (Handlers, error) {
 		Stopping:     a.Stopping,
 		PlanStates:   control.NewPlanCache(cdeps).States,
 		HarnessRoles: a.HarnessRoles,
-	}).Handler())
+	})
+	mux.Handle("/", ep.Handler())
 	return Handlers{Control: cdeps, Mux: mux, Models: models}, nil
 }
 

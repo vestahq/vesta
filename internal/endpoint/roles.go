@@ -1,6 +1,7 @@
 package endpoint
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -44,7 +45,7 @@ func (s *Server) choose(w http.ResponseWriter, r *http.Request) {
 		st = &roles.StepRequest{Shape: roles.Shape{Tools: req.Shape.Tools, Tokens: req.Shape.Tokens},
 			Evidence: func(pool string) map[string]roles.MemberEvidence { return s.stepEvidence(cat, pool) }}
 	}
-	c, ok := roles.DecideStep(cat, s.planStates(r), harness, req.Role, st)
+	c, ok := roles.DecideStep(cat, s.planStates(r.Context()), harness, req.Role, st)
 	if !ok {
 		writeError(w, r, http.StatusNotFound, "the Cookbook claims no Role "+req.Role+" of "+harness)
 		return
@@ -125,9 +126,9 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 }
 
 // planStates is every Plan's state across the Fleet, none without PlanStates.
-func (s *Server) planStates(r *http.Request) []quota.PlanState {
+func (s *Server) planStates(ctx context.Context) []quota.PlanState {
 	if s.deps.PlanStates == nil {
 		return nil
 	}
-	return s.deps.PlanStates(r.Context())
+	return s.deps.PlanStates(ctx)
 }
