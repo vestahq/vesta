@@ -1,31 +1,18 @@
-// The Pools view: what each Pool decides. For every Pool the Cookbook keeps: its members in order (an Alias on the Host
-// that serves it, or a Provider's model through a Plan), what each Strategy says of each member right now and why, what
-// the newest requests resolved to and the reason the Pool recorded, and who sends to it (the Harnesses' Roles and the
-// Clients that asked). The data is GET /pools?fleet=1. The exported helpers at the top are pure, for jstest.
+// The Pools view: what each Pool decides. For every Pool the Cookbook keeps: a graph of where a request goes, drawn from
+// POST /pools/explain (poolgraph.js) for the request chosen at the top, one of a few presets; what the newest requests
+// resolved to and the reason the Pool recorded, and who sends to it (the Harnesses' Roles and the Clients that asked).
+// What the Pools view knows of a member beyond the dry run (its requests, steps and Exams) is in the foot of the popover
+// of its node. The data is GET /pools?fleet=1. The exported helpers at the top are pure, for jstest.
 import { ApiError, get, post } from "./api.js";
 import { colorVar } from "./colors.js";
 import { compact, esc, num, stamp, unixSec } from "./format.js";
+import { graphHTML } from "./poolgraph.js";
 import { examStatusText, examTone, poolReasonText, skipText } from "./reasons.js";
 import { clientLabel, providerName } from "./requests.js";
 
 const $ = (id) => document.getElementById(id);
 export const POOLS_WINDOW = "7d"; // how far back the counts, the Clients and the newest requests look
 const RECENT_SHOWN = 6;
-
-// NOW is where a member stands, in a word and a tone. ready holds its Host's card, loading is starting, idle would load
-// when asked; kept and dropped are a Provider member (or one a Strategy drops) the Strategies keep or drop.
-const NOW = {
-  ready: ["Loaded", "ok"],
-  loading: ["Loading", "info"],
-  idle: ["Not loaded", "muted"],
-  kept: ["Kept", "ok"],
-  dropped: ["Dropped", "bad"],
-};
-
-// nowLabel is a member's standing as [text, tone]; a state it does not know is shown as it came.
-export function nowLabel(now) {
-  return NOW[now] ?? [now || "Unknown", "muted"];
-}
 
 // reasonCounts says how a Local member's requests were chosen: "12 already loaded · 3 first that fits".
 export function reasonCounts(requests) {
@@ -46,16 +33,22 @@ export function memberUse(m) {
   return counts || (m.recipe ? "no requests through the Pool" : "");
 }
 
-// nextAnswer says where the Pool sends its next request among the Local members that stand: the one holding its
-// Host's card, else the first being loaded, else the first in order, which loads. member is null when every Local
-// member is dropped or the Pool has none. A Provider member is never the answer: the endpoint does not call a
-// subscription.
-export function nextAnswer(pool) {
-  const stands = (pool.members || []).filter((m) => !m.plan && m.host && m.now !== "dropped");
-  const hold = stands.find((m) => m.now === "ready") ?? stands.find((m) => m.now === "loading");
-  if (hold) return { member: hold, text: `${hold.alias} on ${hold.host}`, how: hold.now === "ready" ? "it holds the card, so nothing switches" : "it is loading" };
-  if (stands.length) return { member: stands[0], text: `${stands[0].alias} on ${stands[0].host}`, how: "the first member that fits; it loads first" };
-  return { member: null, text: "", how: "" };
+// PRESETS are the requests the view tries on every Pool, each a shape and who asks: the dry run of POST /pools/explain
+// takes them as they are. A Role is sent only to a Pool the Role points at; to another Pool the same Harness asks
+// without one (explainBody).
+export const PRESETS = [
+  { id: "short", label: "Short chat", shape: { prompt_tokens: 8000, reply_tokens: 1024, images: 0, tools: false }, client: {} },
+  { id: "long", label: "Long-context coding step", shape: { prompt_tokens: 150000, reply_tokens: 8192, images: 0, tools: true }, client: {} },
+  { id: "image", label: "Image request", shape: { prompt_tokens: 6000, reply_tokens: 1024, images: 1, tools: false }, client: {} },
+  { id: "omp-plan", label: "omp plan", shape: { prompt_tokens: 40000, reply_tokens: 8192, images: 0, tools: true }, client: { harness: "omp", role: "plan" } },
+  { id: "claude-sonnet", label: "Claude Code sonnet", shape: { prompt_tokens: 20000, reply_tokens: 4096, images: 0, tools: true }, client: { harness: "claude-code", role: "sonnet" } },
+];
+
+// explainBody is the POST /pools/explain body that tries preset on pool (an entry of GET /pools).
+export function explainBody(pool, preset) {
+  const { harness, role } = preset.client;
+  const points = (pool.roles || []).some((r) => r.harness === harness && r.role === role);
+  return { model: pool.name, shape: { ...preset.shape }, client: harness ? (points ? { harness, role } : { harness }) : {} };
 }
 
 // totalRequests is every request the Pool's members answered over the window, Local and Provider.
@@ -106,16 +99,6 @@ export function clientShares(clients) {
 
 // ---- drawing ----
 
-function stateChip(now) {
-  const [text, tone] = nowLabel(now);
-  return `<span class="pstate ${tone}"><i class="dot ${tone === "muted" ? "" : tone}"></i>${esc(text)}</span>`;
-}
-
-function checkHTML(c) {
-  return `<li class="${c.keep ? "keep" : "drop"}"><span class="cglyph" aria-hidden="true">${c.keep ? "✓" : "✕"}</span>` +
-    `<span class="sr">${c.keep ? "Keeps it:" : "Drops it:"}</span><b class="cstrat">${esc(c.strategy)}</b><span class="cwhy">${esc(c.why)}</span></li>`;
-}
-
 // examTags is a tag for each Role's Exam status of a member: "default: exam passed", the why in its title.
 export function examTags(exams) {
   return (exams || [])
@@ -123,25 +106,17 @@ export function examTags(exams) {
     .join("");
 }
 
-function memberHTML(m, i, next) {
-  const p = m.plan ? providerName(m.alias) : null;
-  const name = p ? esc(p.model) : esc(m.alias);
-  const where = p
-    ? `<span class="chip" title="${esc(`called through plan ${m.plan}`)}">plan ${esc(m.plan)}</span>`
-    : m.host ? `<span class="mwhere">on <b>${esc(m.host)}</b></span>` : `<span class="mwhere muted">no Host reached serves it</span>`;
-  const sw = p ? `<i class="sw round hollow"></i>` : `<i class="sw round" style="background:${colorVar(m.alias)}"></i>`;
-  const here = next.member === m ? `<span class="tag need" title="${esc(next.how)}">next request</span>` : "";
-  const speed = !p && m.decode_tps ? ` · <span class="num">${num(m.decode_tps, 0)} tok/s</span>` : "";
+// memberExtraHTML is what the Pools view knows of a member beyond the dry run, for the foot of its node's popover: its
+// requests over the window, speed, the Harnesses' steps and the Exams' status per Role. "" when there is none.
+export function memberExtraHTML(m) {
+  if (!m) return "";
+  const speed = !m.plan && m.decode_tps ? ` · <span class="num">${num(m.decode_tps, 0)} tok/s</span>` : "";
   const use = memberUse(m);
   const signals = signalsText(m.signals);
-  const checks = (m.checks || []).map(checkHTML).join("");
   const exams = examTags(m.exams);
-  return `<li class="member" data-now="${esc(m.now || "")}"><span class="rank num">${i + 1}</span>` +
-    `<div class="mmain"><div class="mhead">${sw}<b class="mname">${name}</b>${where}${stateChip(m.now)}${here}</div>` +
-    `${use || speed ? `<div class="muse fsub">${esc(use)}${speed}</div>` : ""}` +
+  return `${use || speed ? `<div class="muse fsub">${esc(use)}${speed}</div>` : ""}` +
     `${signals ? `<div class="msig fsub" title="Steps Harnesses made on this member: what they say of the choice">${esc(signals)}</div>` : ""}` +
-    `${exams ? `<div class="tags mexam">${exams}</div>` : ""}` +
-    `<ul class="checks" aria-label="What each Strategy says of ${esc(m.alias)}">${checks}</ul></div></li>`;
+    `${exams ? `<div class="tags mexam">${exams}</div>` : ""}`;
 }
 
 function roleHTML(c, kept = []) {
@@ -213,13 +188,19 @@ export function stepHTML(pool) {
     (seen ? `<ul class="plain">${seen}</ul>` : `<p class="fsub">No request carried a class in the window.</p>`);
 }
 
-// poolHTML is one Pool's section; focus is the Pool the URL names, confirm the Pool whose proposed order asks to be written.
-export function poolHTML(pool, focus = "", confirm = "") {
-  const next = nextAnswer(pool);
-  const answer = next.member
-    ? `<p class="pool-next">Next request goes to <b>${esc(next.text)}</b>: ${esc(next.how)}.</p>`
-    : `<p class="pool-next muted">No Local member can answer now. Provider members are called by the Harness that holds their Plan, as its Role says.</p>`;
-  const members = (pool.members || []).map((m, i) => memberHTML(m, i, next)).join("");
+// graphSlotHTML is a Pool's graph for the result of its dry run: the graph, a notice when the dry run failed, or
+// "Resolving…" while it has not answered. index keeps the ids of several graphs on a page apart; opts.layout is "wide" or
+// "tall" and opts.open the member whose popover is pinned.
+export function graphSlotHTML(pool, index, result, opts = {}) {
+  if (!result) return `<p class="fsub pg-wait" role="status">Resolving…</p>`;
+  if (result.error) return `<p class="pnotice bad" role="status">Could not try this request on ${esc(pool.name)}: ${esc(result.error)}</p>`;
+  const byName = new Map((pool.members || []).map((m) => [m.alias, m]));
+  return graphHTML(result.reply, { layout: opts.layout, open: opts.open, id: `pg${index}`, extra: (name) => memberExtraHTML(byName.get(name)) });
+}
+
+// poolHTML is one Pool's section; focus is the Pool the URL names, confirm the Pool whose proposed order asks to be
+// written, graph the html of its graph (graphSlotHTML).
+export function poolHTML(pool, focus = "", confirm = "", graph = "") {
   const roles = (pool.roles || []).length
     ? `<ul class="plain who-roles">${pool.roles.map((c) => roleHTML(c, pool.kept)).join("")}</ul>`
     : `<p class="fsub">No Role points at this Pool: no Harness takes a model from it for a Role.</p>`;
@@ -234,16 +215,32 @@ export function poolHTML(pool, focus = "", confirm = "") {
   const id = esc(pool.name);
   return `<section class="card panel pool${focus === pool.name ? " focus" : ""}" id="pool-${id}" data-pool="${id}" aria-labelledby="pool-h-${id}">` +
     `<div class="panel-head"><h2 id="pool-h-${id}" tabindex="-1" class="mono">${id}</h2>${reserve}<span class="fsub psum">${esc(poolSummary(pool))}</span></div>` +
-    `${answer}<div class="pool-grid"><div><h3 class="sub-h">Members, in order</h3><ol class="members">${members}</ol></div>` +
-    `<div class="pool-who"><h3 class="sub-h">Sent by</h3>${roles}<h3 class="sub-h">Clients, last 7 days</h3>${clients}</div></div>` +
+    `<div class="pg-slot" data-pool="${id}">${graph}</div>` +
+    `<div class="pool-grid"><div class="pool-who"><h3 class="sub-h">Sent by</h3>${roles}</div><div class="pool-who"><h3 class="sub-h">Clients, last 7 days</h3>${clients}</div></div>` +
     `${stepHTML(pool)}<h3 class="sub-h">Newest requests</h3>${recent}${advice}${orderHTML(pool, confirm === pool.name)}</section>`;
+}
+
+// scenarioHTML is the row of requests to try, one pressed.
+export function scenarioHTML(selected) {
+  return `<div class="pg-scenario"><div class="seg" role="group" aria-label="Request to try on every Pool">` +
+    PRESETS.map((p) => `<button type="button" data-preset="${p.id}" aria-pressed="${p.id === selected}">${esc(p.label)}</button>`).join("") +
+    `</div><span class="fsub">A dry run on this Host: nothing is started, loaded or recorded.</span></div>`;
 }
 
 // ---- the view ----
 
-const view = { visible: false, data: null, seq: 0, focus: "", confirm: "" };
+const TALL_MEDIA = "(max-width: 760px)"; // the graph is drawn tall, down a spine, at or under this width
+const view = { visible: false, data: null, seq: 0, focus: "", confirm: "", preset: PRESETS[0].id, graphs: {}, run: 0, open: null };
 let notify = () => {};
 let fail = () => {};
+
+const layoutNow = () => (typeof matchMedia === "function" && matchMedia(TALL_MEDIA).matches ? "tall" : "wide");
+const poolsOf = () => view.data?.data?.pools || [];
+
+// graphOf is a Pool's graph as the view holds it now.
+function graphOf(pool, i) {
+  return graphSlotHTML(pool, i, view.graphs[pool.name], { layout: layoutNow(), open: view.open?.pool === pool.name ? view.open.member : "" });
+}
 
 function render() {
   const el = $("pools-body");
@@ -256,14 +253,39 @@ function render() {
     el.innerHTML = `<p class="pnotice bad" role="status">Could not load Pools: ${esc(d.error)}</p>`;
     return;
   }
-  const pools = d.data.pools || [];
+  const pools = poolsOf();
   const lost = d.data.unreachable || [];
   const notes = lost.length
     ? `<p class="pnotice" role="status">No answer from ${lost.map((p) => esc(p.reason ? `${p.name} (${p.reason})` : p.name)).join(", ")}: their members and requests are left out.</p>`
     : "";
   el.innerHTML = notes + (pools.length
-    ? pools.map((p) => poolHTML(p, view.focus, view.confirm)).join("")
+    ? scenarioHTML(view.preset) + pools.map((p, i) => poolHTML(p, view.focus, view.confirm, graphOf(p, i))).join("")
     : `<p class="empty"><span class="empty-h">No Pools</span><span class="empty-p">The Cookbook's vesta/pools.json lists each Pool and its members in order: Aliases, and a Provider's models through a Plan.</span></p>`);
+}
+
+// paintGraph draws one Pool's graph again, in place: the rest of the view, and a popover the reader has open, stay.
+function paintGraph(name) {
+  const i = poolsOf().findIndex((p) => p.name === name);
+  const slot = [...$("pools-body").querySelectorAll(".pg-slot")].find((el) => el.dataset.pool === name);
+  if (i >= 0 && slot) slot.innerHTML = graphOf(poolsOf()[i], i);
+}
+
+// explainAll tries the chosen request on every Pool at once; each graph is drawn when its own answer arrives, and an
+// answer to a request the reader has since replaced is dropped.
+async function explainAll() {
+  const run = ++view.run;
+  const preset = PRESETS.find((p) => p.id === view.preset) ?? PRESETS[0];
+  await Promise.all(poolsOf().map(async (p) => {
+    let result;
+    try {
+      result = { reply: await post("/pools/explain", explainBody(p, preset)) };
+    } catch (err) {
+      result = { error: err.message };
+    }
+    if (run !== view.run) return;
+    view.graphs[p.name] = result;
+    paintGraph(p.name);
+  }));
 }
 
 async function refresh() {
@@ -279,6 +301,7 @@ async function refresh() {
   view.data = result;
   render();
   focusPool();
+  if (!result.error) await explainAll();
 }
 
 // focusPool brings the Pool the URL names into view and puts the keyboard on its heading.
@@ -293,6 +316,9 @@ function focusPool() {
 // showPools loads and draws the view.
 export async function showPools() {
   view.visible = true;
+  view.graphs = {};
+  view.open = null;
+  $("pools-body").removeAttribute("data-sheet");
   render();
   await refresh();
 }
@@ -314,12 +340,16 @@ export function setPoolsNav({ pool }) {
 // setPoolsHost drops what was loaded for the Host before, so a switch never shows one Host's Pools as another's.
 export function setPoolsHost() {
   view.seq++;
+  view.run++;
   view.data = null;
+  view.graphs = {};
+  view.open = null;
+  $("pools-body").removeAttribute("data-sheet");
   render();
 }
 
 async function writeOrder(name) {
-  const pool = view.data?.data?.pools?.find((p) => p.name === name);
+  const pool = poolsOf().find((p) => p.name === name);
   if (!pool?.proposal) return;
   view.confirm = "";
   try {
@@ -332,17 +362,59 @@ async function writeOrder(name) {
   await refresh();
 }
 
+// pin opens the popover of node (a .pg-node), or closes it when it is the one open; no node closes the open one. The
+// popovers also open on hover and focus, by CSS; this is the one a click keeps.
+function pin(node) {
+  const body = $("pools-body");
+  const same = node && view.open && view.open.pool === node.closest(".pool")?.dataset.pool && view.open.member === node.dataset.member;
+  for (const n of body.querySelectorAll(".pg-node[data-open]")) {
+    n.removeAttribute("data-open");
+    n.querySelector(".pg-name")?.setAttribute("aria-expanded", "false");
+  }
+  view.open = null;
+  body.toggleAttribute("data-sheet", Boolean(node) && !same && Boolean(node.closest(".pg-tall")));
+  if (!node || same) return;
+  view.open = { pool: node.closest(".pool").dataset.pool, member: node.dataset.member };
+  node.setAttribute("data-open", "1");
+  node.querySelector(".pg-name")?.setAttribute("aria-expanded", "true");
+  if (node.closest(".pg-tall")) node.scrollIntoView({ block: "start" });
+}
+
 // initPools wires the view's buttons. deps.notify and deps.fail show messages.
 export function initPools(deps) {
   notify = deps.notify;
   fail = deps.fail;
-  $("pools-body").addEventListener("click", (e) => {
+  const body = $("pools-body");
+  body.addEventListener("click", (e) => {
+    if (e.target.closest?.(".pg-close")) return void pin(null);
+    const node = e.target.closest?.(".pg-node");
+    if (node || view.open) {
+      if (!e.target.closest?.(".pg-pop")) pin(node);
+      if (node) return;
+    }
     const b = e.target.closest?.("button");
     if (!b) return;
+    if (b.hasAttribute("data-preset")) {
+      view.preset = b.dataset.preset;
+      for (const x of body.querySelectorAll("[data-preset]")) x.setAttribute("aria-pressed", String(x === b));
+      return void explainAll();
+    }
     if (b.hasAttribute("data-order-ask")) view.confirm = b.dataset.pool;
     else if (b.hasAttribute("data-order-cancel")) view.confirm = "";
     else if (b.hasAttribute("data-order-write")) return void writeOrder(b.dataset.pool);
     else return;
     render();
   });
+  body.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !view.open) return;
+    const name = body.querySelector(".pg-node[data-open] .pg-name");
+    pin(null);
+    name?.focus();
+  });
+  if (typeof matchMedia === "function") {
+    matchMedia(TALL_MEDIA).addEventListener("change", () => {
+      pin(null);
+      if (view.visible && view.data && !view.data.error) for (const p of poolsOf()) paintGraph(p.name);
+    });
+  }
 }

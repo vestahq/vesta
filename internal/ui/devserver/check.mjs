@@ -777,28 +777,34 @@ try {
   await pickHost(page, "dev");
   await page.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
 
-  // Pools: each Pool with its members in order, what every Strategy says of them and why, and who sends to it; the Pool
-  // chip of a request in Recent requests opens its Pool.
+  // Pools: each Pool as a graph of where a request goes (request, members in order, answer) from POST /pools/explain, what
+  // every check says of a member in its popover, and who sends to it; the Pool chip of a request in Recent requests opens
+  // its Pool.
   await page.click('[data-view="pools"]');
   await page.locator("#view-pools .pool").first().waitFor({ timeout: 15000 });
   check((await page.locator("#view-pools .pool").evaluateAll((els) => els.map((e) => e.dataset.pool))).join() === "auto,default,small",
     "the Pools view lists the Cookbook's Pools");
-  check((await page.locator("#pool-default .member").first().locator(".checks .drop").first().textContent())?.includes("ahead of Pace"),
-    "a Provider member the Pace drops says so, with the Plan's reason");
-  check((await page.locator("#pool-default .member .checks .drop", { hasText: "does not fit on dev" }).count()) === 1,
-    "a member that does not fit says why");
-  check((await page.locator("#pool-auto .pool-next").textContent())?.includes("Next request goes to inkling on dev"), "a Pool says where its next request goes");
+  await page.waitForFunction(() => document.querySelectorAll("#view-pools .pg").length === 3, null, { timeout: 15000 });
+  const nodeCounts = await page.locator("#view-pools .pool").evaluateAll((els) => els.map((e) => e.querySelectorAll(".pg-node").length).join());
+  check(nodeCounts === "3,4,3", `each Pool's graph has a node for each member, in order (got ${nodeCounts})`);
+  check((await page.locator("#pool-default .pg-node").first().locator(".pg-pop .v-fail").first().textContent())?.includes("ahead of Pace"),
+    "a Provider member the Pace drops says so in its popover, with the Plan's reason");
+  check((await page.locator("#pool-default .pg-label", { hasText: "ahead of Pace" }).count()) === 1,
+    "and the check that dropped it is the pill on its edge");
+  check((await page.locator('#pool-default .pg-node[data-member="atlas"] [data-check="fits"]').textContent())?.includes("needs 4096 GiB RAM"),
+    "a member the Fit has something to say of shows what, in its popover");
+  check((await page.locator("#pool-auto .pg-sentence").textContent())?.includes("inkling answers"), "a Pool says where its next request goes");
   check((await page.locator("#pool-small .who-roles li").count()) === 3 && (await page.locator("#pool-auto .who-clients li").count()) > 0,
     "a Pool lists the Roles that point at it and the Clients that asked");
   check((await page.locator("#pool-auto .pool-recent tbody tr").count()) > 0, "a Pool lists its newest requests with the reason");
-  check(/\d+ steps? · \d+ overrides?/.test((await page.locator("#pool-default .member .msig").first().textContent()) ?? ""),
+  check(/\d+ steps? · \d+ overrides?/.test((await page.locator("#pool-default .pg-node .msig").first().textContent()) ?? ""),
     "a Pool's member shows what the Harnesses' steps said of the choice: steps and overrides");
   check((await page.locator("#pool-small .who-roles .kept b").allTextContents()).some((t) => /^\d+%$/.test(t)) && (await page.locator("#pool-small .who-roles .kept").count()) === 3,
     "each Role that points at a Pool shows the share of its steps Vesta chose and the owner kept");
-  const examStatuses = await page.locator("#pool-default .member [data-exam-status]").evaluateAll((els) => els.map((e) => e.dataset.examStatus).sort());
+  const examStatuses = await page.locator("#pool-default .pg-node [data-exam-status]").evaluateAll((els) => els.map((e) => e.dataset.examStatus).sort());
   check(examStatuses.join() === "failed,missing,passed,reference",
     `a Pool's members show their Exam status against the Role's bar (got ${examStatuses.join()})`);
-  check((await page.locator("#pool-small .member [data-exam-status]").count()) === 0,
+  check((await page.locator("#pool-small .pg-node [data-exam-status]").count()) === 0,
     "a Pool whose Roles no Exam covers shows no Exam status");
   check((await page.locator("#pool-default .advice li", { hasText: "glimmer solves 74 %" }).filter({ hasText: "add as last member of pool default" }).count()) === 1,
     "a Pool's advice says which candidate with a passing Exam report to add");
@@ -926,6 +932,166 @@ try {
     const seen = await p.evaluate(() => ({ y: scrollY, top: document.getElementById("mdetail").getBoundingClientRect().top, vh: innerHeight }));
     check(seen.y > 0 && seen.top >= 0 && seen.top < seen.vh / 2, `a tap on a model scrolls its detail into view (${JSON.stringify(seen)})`);
     await ctx.close();
+  }
+
+  // The Pool graph: what the design got wrong stays right. A drop label sits on its own edge and no other edge runs under
+  // it; a node's popover leaves the answer and the lit path in view; four members fit one 1440 x 900 screen; on a phone the
+  // graph is vertical and fits the width. Captures of the default and a dropped-member request, dark and light.
+  {
+    // geometry reads a Pool's graph in screen pixels: its edges as points along their paths, the labels, nodes and answer as boxes.
+    const geometry = (id) => document.querySelector(`#pool-${id}`) && (() => {
+      const root = document.querySelector(`#pool-${id} .pg`);
+      const box = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+      const points = (path) => {
+        const m = path.getScreenCTM();
+        const len = path.getTotalLength();
+        return Array.from({ length: 121 }, (_, i) => { const q = path.getPointAtLength((len * i) / 120); const s = new DOMPoint(q.x, q.y).matrixTransform(m); return [s.x, s.y]; });
+      };
+      return {
+        layout: root.dataset.layout,
+        graph: box(root),
+        sentence: box(document.querySelector(`#pool-${id} .pg-sentence`)),
+        answer: box(root.querySelector(".pg-ans")),
+        edges: [...root.querySelectorAll(".pg-svg path")].map((p) => ({ member: p.dataset.member ?? "", cls: p.getAttribute("class"), pts: points(p) })),
+        labels: [...root.querySelectorAll(".pg-label")].map((el) => ({ member: el.dataset.member, ...box(el) })),
+        nodes: [...root.querySelectorAll(".pg-node")].map((el) => ({ member: el.dataset.member, lit: el.hasAttribute("data-lit"), ...box(el) })),
+      };
+    })();
+    const inside = (b, [x, y], pad = 0) => x > b.l - pad && x < b.r + pad && y > b.t - pad && y < b.b + pad;
+    // choose picks a request to try and waits for every Pool's graph to be drawn again.
+    const choose = async (p, id) => {
+      let answered = 0;
+      const count = (r) => { if (r.url().endsWith("/pools/explain")) answered++; };
+      p.on("response", count);
+      await p.click(`[data-preset="${id}"]`);
+      for (let i = 0; i < 300 && answered < 3; i++) await p.waitForTimeout(50);
+      p.off("response", count);
+      await p.waitForTimeout(250);
+    };
+    const pools = ["auto", "default", "small"];
+    for (const [name, width, height] of [["desktop", 1440, 900], ["phone", 390, 844]]) {
+      const ctx = await browser.newContext({ storageState: state, viewport: { width, height }, colorScheme: "dark" });
+      const p = await ctx.newPage();
+      p.on("pageerror", (e) => pageErrors.push(String(e)));
+      await p.goto(base);
+      await p.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
+      await p.click('[data-view="pools"]');
+      await p.waitForFunction(() => document.querySelectorAll("#view-pools .pg").length === 3, null, { timeout: 15000 });
+      await p.waitForTimeout(800);
+      check((await p.locator("#view-pools .pg").first().getAttribute("data-layout")) === (name === "phone" ? "tall" : "wide"),
+        `${name}: the graph is ${name === "phone" ? "vertical, down a spine" : "left to right"}`);
+      check(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: the Pools view fits the width`);
+
+      // Every request the scenario row offers, on every Pool: the geometry holds.
+      const presets = await p.locator("[data-preset]").evaluateAll((els) => els.map((e) => e.dataset.preset));
+      check(presets.length === 5, `${name}: five requests to try (got ${presets})`);
+      let labelled = 0;
+      for (const id of presets) {
+        await choose(p, id);
+        for (const pool of pools) {
+          const g = await p.evaluate(geometry, pool);
+          const lit = g.edges.filter((e) => e.cls.includes("lit")).length;
+          const sent = (await p.locator(`#pool-${pool} .pg-sentence`).textContent()) ?? "";
+          check(lit > 0 === !sent.startsWith("Nothing answers"), `${name}: ${pool} / ${id}: the path is lit exactly when something answers ("${sent}")`);
+          for (const lab of g.labels) {
+            labelled++;
+            const own = g.edges.find((e) => e.member === lab.member && e.cls.startsWith("pg-edge"));
+            const cx = (lab.l + lab.r) / 2, cy = (lab.t + lab.b) / 2;
+            if (g.layout === "wide") {
+              check(own.pts.some(([x, y]) => Math.abs(x - cx) < 8 && Math.abs(y - cy) < 3), `${name}: ${pool} / ${id}: the label of ${lab.member} is centred on its own edge`);
+            }
+            const crossed = g.edges.filter((e) => e.member !== lab.member).filter((e) => e.pts.some((pt) => inside(lab, pt)));
+            check(crossed.length === 0, `${name}: ${pool} / ${id}: no other edge runs under the label of ${lab.member} (${crossed.map((e) => e.member || e.cls)})`);
+            check(g.nodes.every((n) => lab.r <= n.l || lab.l >= n.r || lab.b <= n.t || lab.t >= n.b), `${name}: ${pool} / ${id}: the label of ${lab.member} touches no node`);
+          }
+          check(g.labels.every((a, i) => g.labels.every((b, j) => j <= i || a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b)), `${name}: ${pool} / ${id}: no two labels touch`);
+        }
+      }
+      check(labelled >= 20, `${name}: the requests drop members (${labelled} labels checked)`);
+
+      // A popover leaves the answer and the lit path visible, wherever the node is. On a phone it is a sheet fixed to the
+      // bottom of the viewport: a tap pins it, the node scrolls into view above it, and the page can scroll the rest clear.
+      await choose(p, "long");
+      for (const pool of pools) {
+        const nodes = await p.locator(`#pool-${pool} .pg-node`).count();
+        for (let i = 0; i < nodes; i++) {
+          const node = p.locator(`#pool-${pool} .pg-node`).nth(i);
+          await node.scrollIntoViewIfNeeded();
+          if (name === "desktop") await node.hover();
+          else await node.locator(".pg-name").click();
+          await p.waitForTimeout(120);
+          const seen = await p.evaluate(([id, k]) => {
+            const root = document.querySelector(`#pool-${id} .pg`);
+            const node = root.querySelectorAll(".pg-node")[k];
+            const box = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width }; };
+            const lit = root.querySelector(".pg-node[data-lit]");
+            const path = root.querySelector(".pg-svg.lit .pg-edge");
+            const m = path?.getScreenCTM();
+            const len = path?.getTotalLength() ?? 0;
+            const pts = path ? Array.from({ length: 121 }, (_, j) => { const q = path.getPointAtLength((len * j) / 120); const s = new DOMPoint(q.x, q.y).matrixTransform(m); return [s.x, s.y]; }) : [];
+            const pop = node.querySelector(".pg-pop");
+            return { pop: box(pop), node: box(node), fixed: getComputedStyle(pop).position === "fixed", shown: getComputedStyle(pop).display !== "none", vh: innerHeight, ans: box(root.querySelector(".pg-ans")), lit: lit && lit !== node ? box(lit) : null, pts };
+          }, [pool, i]);
+          const where = `${name}: ${pool} node ${i + 1}`;
+          const hits = (b) => !(seen.pop.r <= b.l || seen.pop.l >= b.r || seen.pop.b <= b.t || seen.pop.t >= b.b);
+          if (name === "desktop") {
+            check(seen.shown && seen.pop.w > 150, `${where}: the popover opens on hover`);
+            check(!hits(seen.ans), `${where}: the popover leaves the answer visible`);
+            check(!seen.lit || !hits(seen.lit), `${where}: the popover leaves the lit node visible`);
+            check(!seen.pts.some((pt) => inside(seen.pop, pt)), `${where}: the popover leaves the lit path visible`);
+          } else {
+            check(seen.shown && seen.fixed && seen.pop.b <= seen.vh && seen.pop.t >= seen.vh * 0.5, `${where}: a tap opens the checks in a sheet fixed to the bottom of the screen (${JSON.stringify(seen.pop)})`);
+            check(seen.node.t >= 0 && seen.node.b <= seen.pop.t, `${where}: the node scrolled into view above the sheet`);
+            check(await p.evaluate(() => document.getElementById("pools-body").hasAttribute("data-sheet")), `${where}: the page has room to scroll the rest of the graph clear of the sheet`);
+            await p.locator(".pg-node[data-open] .pg-close").click();
+            check((await p.locator("#view-pools .pg-node[data-open]").count()) === 0, `${where}: the close button closes the sheet`);
+          }
+        }
+      }
+      await p.mouse.move(0, 0);
+
+      if (name === "desktop") {
+        await p.evaluate(() => scrollTo(0, 0));
+        const four = await p.evaluate(geometry, "default");
+        await p.locator("#pool-default").scrollIntoViewIfNeeded();
+        const fit = await p.evaluate(() => { const r = document.querySelector("#pool-default .pg").getBoundingClientRect(); const s = document.querySelector("#pool-default .pg-sentence").getBoundingClientRect(); return { h: r.height, span: r.bottom - s.top }; });
+        check(four.nodes.length === 4 && fit.span <= 900, `desktop: a Pool of four members fits one 1440 x 900 screen with its sentence (${Math.round(fit.span)} px)`);
+        // A click keeps a popover open; Escape closes it; one at a time.
+        const first = p.locator("#pool-auto .pg-node").first();
+        await first.scrollIntoViewIfNeeded();
+        await first.locator(".pg-name").click();
+        await p.mouse.move(0, 0);
+        check((await first.getAttribute("data-open")) === "1" && (await first.locator(".pg-pop").isVisible()), "desktop: a click keeps a node's popover open");
+        // The open popover covers the nodes under it, so the next one is pinned from the keyboard.
+        await p.locator("#pool-auto .pg-node").nth(1).locator(".pg-name").focus();
+        await p.keyboard.press("Enter");
+        check((await p.locator("#view-pools .pg-node[data-open]").count()) === 1 && (await p.locator("#pool-auto .pg-node").nth(1).getAttribute("data-open")) === "1", "desktop: one popover is pinned at a time");
+        await p.keyboard.press("Escape");
+        check((await p.locator("#view-pools .pg-node[data-open]").count()) === 0, "desktop: Escape closes it");
+        await p.locator("#pool-auto .pg-node").first().locator(".pg-name").focus();
+        check(await p.locator("#pool-auto .pg-node").first().locator(".pg-pop").isVisible(), "desktop: focusing a node opens its popover for the keyboard");
+        await p.locator("#pool-auto .pg-node").first().locator(".pg-name").blur();
+
+        // Motion: each path is drawn in 400 ms, the lit one stays and pulses every 2 s; reduced motion draws at once.
+        const motion = await p.evaluate(() => { const s = (q) => getComputedStyle(document.querySelector(q)); return { draw: s("#pool-auto .pg-svg").animationDuration, lit: s("#pool-auto .pg-svg.lit").animationDelay, pulse: s("#pool-auto .pg-pulse").animationDuration, shown: s("#pool-auto .pg-pulse").display }; });
+        check(motion.draw === "0.4s" && motion.pulse === "2s" && motion.shown !== "none", `desktop: paths are drawn over 400 ms and the lit path pulses every 2 s (${JSON.stringify(motion)})`);
+        await p.emulateMedia({ reducedMotion: "reduce" });
+        const still = await p.evaluate(() => { const s = (q) => getComputedStyle(document.querySelector(q)); return { draw: s("#pool-auto .pg-svg.lit").animationName, pulse: s("#pool-auto .pg-pulse").display, clip: s("#pool-auto .pg-svg.lit").clipPath }; });
+        check(still.draw === "none" && still.pulse === "none" && still.clip === "none", `desktop: with reduced motion every path is drawn at once and nothing pulses (${JSON.stringify(still)})`);
+        await p.emulateMedia({ reducedMotion: "no-preference" });
+      }
+
+      // The captures: the default request and one that drops members, dark and light.
+      for (const scheme of ["dark", "light"]) {
+        await p.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+        for (const id of ["short", "long"]) {
+          await choose(p, id);
+          await p.evaluate((phone) => (phone ? document.querySelector(".pg-scenario").scrollIntoView() : scrollTo(0, 0)), name === "phone");
+          await p.screenshot({ path: path.join(outDir, `pools-graph-${id}-${name}-${scheme}.png`), fullPage: false });
+        }
+      }
+      await ctx.close();
+    }
   }
 
   const shots = [
