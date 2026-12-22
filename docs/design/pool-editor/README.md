@@ -13,10 +13,11 @@ Mockups use demo Hosts only: `dev` (this Host), `dev-peer`, `dev-down`. Figures 
 
 One screen, one Pool at a time, in direction B (Basalt), 1440 and 390 px wide, dark and light. The owner asked for a single, more
 graphical screen that does everything, in place of an overview, an edit mode and a tester: the Pool is drawn exactly as it resolves
-and the controls to try each situation are on the same screen. The source is OpenDesign's: `src/b.html` (project `vesta-pool-editor`,
-brief `src/briefs/pool-screen.md`, tokens and shell from `ref/b.html` of the UI redesign, as [../ui-redesign](../ui-redesign/README.md) was made).
-It renders one state by `?screen=default|whatif|edit|replay&theme=dark|light`; `node docs/design/pool-editor/export.mjs` writes
-`STATE-{desktop,phone}-{dark,light}.png` here. On the phone the PNG is the viewport, so the bottom sheet shows where it sits.
+and the controls to try each situation are on the same screen. A second visual pass made it read as a flow graph, not a list of
+cards with lines. The source is OpenDesign's: `src/b.html` (project `vesta-pool-editor`, briefs `src/briefs/pool-screen.md` and
+`pool-screen-v2.md`, tokens and shell from `ref/b.html` of the UI redesign, as [../ui-redesign](../ui-redesign/README.md) was made).
+It renders one state by `?screen=default|whatif|edit|replay|popover&theme=dark|light`; `node docs/design/pool-editor/export.mjs`
+writes full-page `STATE-{desktop,phone}-{dark,light}.png` here (with reduced motion on, so the paths are fully drawn).
 
 | State | Desktop | Phone |
 |---|---|---|
@@ -24,33 +25,52 @@ It renders one state by `?screen=default|whatif|edit|replay&theme=dark|light`; `
 | `whatif`: a game holds dev's card, the winner changes to glimmer | ![whatif](whatif-desktop-dark.png) | [dark](whatif-phone-dark.png), [light](whatif-phone-light.png) |
 | `edit`: an invalid change, flux-dev added | ![edit](edit-desktop-light.png) | [dark](edit-phone-dark.png), [light](edit-phone-light.png) |
 | `replay`: the 01:52 request, then against now | ![replay](replay-desktop-dark.png) | [dark](replay-phone-dark.png), [light](replay-phone-light.png) |
+| `popover`: inkling's checks and what-if switches | ![popover](popover-desktop-dark.png) | [dark](popover-phone-dark.png), [light](popover-phone-light.png) |
 
 Other themes: change `dark` and `light` in a file name.
 
 ### The screen
 
-- **The graph.** A request node on the left, the Pool's members in order as nodes, an answer node on the right, joined by
-  connectors. The path the request takes is lit (accent, thick); a dropped branch is grey and dashed, and the check that dropped it
-  is a chip on its edge ("x Fits: a game holds dev's card", "x Context 148k over 131k"). Each member node carries its chain of
-  check chips (pass, fail, goes first, info, unknown; always a glyph and a word) and its Group. A Provider member shows its
-  Plan checks and the words "harness only": the endpoint never answers with it.
-- **The scenario bar** above the graph: presets (Short chat, Long-context coding step, Image request, omp plan, Claude Code
-  sonnet), prompt size, tools, images, Harness, Role, effort. On a phone it is a bottom sheet: collapsed it shows the presets,
-  open it shows every control. A note says it is a dry run and nothing is started.
-- **What-if toggles on each member node**: Loaded or Not loaded, Host down, Over pace (a Plan), Game holds the card, Group partner
-  loaded. Any control re-runs the dry run and re-draws the lit path. A toggle changes only the state the dry run reads, never the Host.
-- **Editing in place.** Edit auto turns the nodes into handles: drag a member to reorder (a lifted node and a drop marker),
-  remove one, Add a member (a picker of Aliases that fit and Provider models through Plans; one that cannot join is disabled with
-  its reason), and the step Strategy (Off, Shadow, On). The lit path follows the unsaved Pool, because the dry run takes the Pool as
-  edited. Save and Discard are in a bar; validation is on the graph: an invalid change (an image model in a chat Pool) turns
-  that node red with the check's own sentence and disables Save; a valid one shows `vesta cookbook check` clean and a one-line diff.
+- **Compact nodes.** Each member is a small node: its rank, Host (or Plan), name and one status pill (Answers, Standby, Dropped,
+  Harness only, Invalid). Its checks are a row of icon glyphs (pass, fail, goes first, info, unknown), and a Group shows as a
+  linked badge ("inkling <-> coder-3d, Group pair"). The whole of each check, with its verdict and why, is in the node's popover
+  (hover, focus or click).
+- **Real connectors.** SVG curves fan from the request node to every member, with the order as a numbered circle at the start of each
+  edge. The path the request takes (request, winner, answer) is thick, persimmon and glowing, with a slow pulse travelling along it.
+  A dropped branch is thin, dashed and grey, carries the check that dropped it as a pill on the edge ("x Context 148k over 131k",
+  "x Fits: a game holds dev's card"), and ends in a crossed terminal. A standby branch is dotted and labelled `standby`. A Provider
+  member's edge is dashed and says "harness only": the endpoint never answers with it.
+- **Layout.** Left to right: Request, members stacked, Answer. A Pool of three or four members fits one 1440 x 900 screen with
+  the scenario bar; in edit mode, with an added member, the save bar and the validation line, the page is about 1200 px tall
+  and the graph itself still fits.
+- **The scenario bar**: presets (Short chat, Long-context coding step, Image request, omp plan, Claude Code sonnet) as a segmented
+  row, a prompt slider with ticks, Tools and Images switches, Harness, Role and Effort selects, and a note that it is a dry run and
+  nothing is started.
+- **What-if switches in a popover on each node**: Loaded, Host down, Over pace (a Plan), Game holds the card, Group partner loaded,
+  and Reset to real state. A node whose state differs from the real one shows a small accent dot. A switch changes only the state
+  the dry run reads, never the Host.
+- **Editing in place.** Edit auto gives the nodes a reorder handle and a remove; the dragged node is lifted with a dashed insert line
+  (the buttons are the keyboard way); Add a member opens a picker of Aliases that fit (one that cannot join is disabled with its
+  reason) and Provider models through Plans; the step Strategy is Off, Shadow or On. The lit path follows the unsaved Pool, because
+  the dry run takes the Pool as edited. Validation is on the graph: an image model in a chat Pool turns that node red with the
+  check's own sentence below, and Save stays disabled; a valid change shows `vesta cookbook check` clean and a one-line diff.
 - **Recent requests** strip under the graph. Clicking one replays it: its shape fills the scenario, the graph lights the path it
-  would take now, and *Then vs now* says what happened (01:52, omp plan, 148k, inkling, first that fits, loaded in 14 s) against what
-  happens now (inkling, already loaded) and why the reason differs. The recorded request holds no image flag and not what held the
-  card then (open decision 4).
+  would take now, and *Then vs now* says what happened (01:52, omp plan, 148k, inkling, first that fits, loaded in 14 s) against
+  what happens now (inkling, already loaded) and why the reason differs. The recorded request holds no image flag and not what held
+  the card then (open decision 4).
+- **On a phone** the graph is vertical: the request on top, members stacked, the answer at the bottom, edges as curves down a
+  left spine with the lit segment, drop labels beside the nodes. The controls are a bottom sheet with a handle: collapsed it shows
+  the presets and the winner sentence, open it shows every control (`whatif` renders it open). In the mockup the sheet sits in
+  the page flow after Recent requests so a full-page capture shows it; in the product it is fixed to the bottom of the viewport.
 
-Keyboard and touch: reorder and remove have buttons as well as drag; targets are 44 px; colour never stands alone.
+### Animation
 
+When any control changes, the dry run re-runs and the graph redraws: each path is drawn from the request toward its member over
+400 ms (a stroke reveal), the lit path last stays on screen, and a faint pulse then travels along it every 2 s, so the eye
+follows the new route. Under
+`prefers-reduced-motion` every path is drawn at once and nothing pulses.
+
+Keyboard and touch: reorder and remove have buttons as well as drag; controls are 44 px; colour never stands alone (every state has a word or a glyph).
 
 ## The dry run: `POST /pools/explain`
 
