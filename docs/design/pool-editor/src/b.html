@@ -1,21 +1,6 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>vesta · pools</title>
-<!--
-  VESTA WEB UI · DIRECTION B "BASALT" · Pool editor and request tester mockups (design only, demo data).
-  Open with ?screen=ID&theme=dark|light. Screens: overview (Pools with a flow per Pool), edit (a Pool in edit mode),
-  tester (a request tried against a Pool, result on the diagram, now against what happened), conflict (edit blocked by
-  uncommitted changes in the Cookbook).
-  Tokens, type, shell and controls are the ones of ../../ui-redesign/src/b.html (Basalt: persimmon accent, mono uppercase
-  labels, hairlines over contour lines). New here: the flow diagram, built from a member's list of checks, so a new
-  Strategy appears in it with no drawing change. Green and red are the state lamps and always come with a word;
-  the accent marks the winner and the new or changed.
-  Hosts are demo names: dev (this Host), dev-peer, dev-down.
--->
-<style>
+<!-- Design decisions: approved Basalt tokens, system type, rail and contour ground retained. Pool resolution is a connected circuit with persimmon reserved for the active path and changes. Checks use words and symbols. Mobile uses a vertical spine and a bottom scenario sheet. All records and saves are local demo data; no requests start. -->
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>vesta · Pools</title><style>
 /* OD-LAYOUT-PRIMITIVES v1: structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
    Put this @layer first; product CSS outside the layer wins ordinary layout rules.
    Native hidden and closed-dialog states take precedence over component display rules. */
@@ -399,594 +384,325 @@ code.cmd {
 .banner.info { border-color: var(--line-3); background: var(--veil); }
 .banner.info .od-icon { color: var(--ink-3); }
 
-
-/* ---------- pool editor: additions to Basalt ---------- */
-.nav-tabs { margin-left: 0; }
-.rail-sum { display: none; }
-.eyebrow-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
-.view-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.btn svg, .linkbtn svg { --od-icon-size: 16px; }
-.btn-sm { min-height: 44px; padding: 0 12px; font-size: 13px; }
-
-/* a Pool */
-.pool { padding: 28px 0 36px; border-top: 1px solid var(--line); }
-.pool-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px 24px; margin-bottom: 8px; }
-.pool-name { font: 800 26px/1.1 var(--font-mono); letter-spacing: -.02em; }
-.pool-next { color: var(--ink-2); margin: 6px 0 18px; max-width: 78ch; }
-.pool-next b { color: var(--ink); font-weight: 700; }
-.pool-foot { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: center; margin-top: 14px; }
-.sent { font: 500 12px/1.5 var(--font-mono); color: var(--ink-3); }
-.sent b { color: var(--ink-2); font-weight: 600; }
-
-/* the flow: request in on the left, members in order, checks as a chain, the outcome on the right */
-.flow { position: relative; display: grid; grid-template-columns: 156px minmax(0, 1fr); column-gap: 36px; align-items: start; }
-.req-col { position: sticky; top: 16px; }
-.req {
-  position: relative; padding: 14px 14px 14px; border: 1px solid var(--line-3); border-radius: var(--r-sm); background: var(--bg-3);
+/* readouts */
+.readouts {
+  display: grid; grid-template-columns: minmax(220px, auto) minmax(0, 1fr); gap: 20px 40px; align-items: center;
+  padding: 20px 0; border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); margin-bottom: 20px;
 }
-.req .lbl { color: var(--accent); }
-.req b { display: block; font: 750 17px/1.25 var(--font-display); margin: 4px 0 6px; letter-spacing: -.01em; }
-.req p { font: 500 12px/1.5 var(--font-mono); color: var(--ink-2); }
-.req p + p { margin-top: 2px; }
-.req.any { border-style: dashed; background: transparent; }
-.req::after { content: ""; position: absolute; top: 50%; left: 100%; width: 36px; height: 1px; background: var(--accent-line); }
-.members { position: relative; display: grid; gap: 10px; }
-.members::before { content: ""; position: absolute; left: -18px; top: 28px; bottom: 28px; width: 1px; background: var(--accent-line); }
-.mrow {
-  position: relative; display: grid; grid-template-columns: 24px 164px minmax(0, 1fr) 132px; align-items: center; gap: 4px 14px;
-  padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--veil);
+.ro-hero { --od-gap: 6px; }
+.ro-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 24px; }
+.ro { --od-gap: 4px; }
+.val { font: 650 21px/1.15 var(--font-sans); letter-spacing: -.01em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.val small { margin-left: 4px; }
+
+/* charts */
+.chart { position: relative; width: 100%; min-height: 160px; }
+.chart svg { display: block; }
+.chart .g { stroke: var(--line-2); stroke-width: 1; }
+.chart .base { stroke: var(--line); stroke-width: 1; }
+.chart .ax { fill: var(--ink-3); font: 500 11px var(--font-mono); }
+.chart .cap { stroke: var(--ink-3); stroke-width: 1.25; stroke-dasharray: 5 5; fill: none; }
+.chart .cap-t { fill: var(--ink-2); font: 600 11px var(--font-mono); }
+.chart .hair { stroke: var(--ink-2); stroke-width: 1; }
+.chart .now { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 2 3; }
+.chart .now-t { fill: var(--accent); font: 600 10px var(--font-mono); letter-spacing: .1em; }
+.chart-read { margin-top: 10px; font: 500 12px/1.5 var(--font-mono); color: var(--ink-2); min-height: 18px; }
+.chart-read b { color: var(--ink); font-weight: 600; }
+.events { margin-top: 14px; }
+.chart-cap { margin-bottom: 8px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+.speed-ro { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 40px; padding: 20px 0; border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); margin-bottom: 24px; }
+.speed-ro .od-stat { --od-gap: 8px; }
+.speed-ro .sub { font: 500 13px/1.4 var(--font-mono); color: var(--ink-2); }
+.speed-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 40px; }
+
+/* tables */
+.tbl-wrap { background: var(--veil-2); }
+.tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.tbl th {
+  font: 600 11px/1.4 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3);
+  text-align: left; padding: 0 12px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: bottom;
 }
-.mrow::before { content: ""; position: absolute; left: -18px; top: 50%; width: 18px; height: 1px; background: var(--accent-line); }
-.mrow.dropped::before { background: var(--line-3); }
-.mrow.dropped { background: transparent; }
-.mrow.winner { border-color: var(--accent-line); background: var(--accent-tint); box-shadow: inset 0 0 0 1px var(--accent-line); }
-.mrow.winner::before { height: 2px; background: var(--accent-fill); }
-.rank { font: 700 15px/1 var(--font-mono); color: var(--ink-3); }
-.winner .rank { color: var(--accent); }
-.who { display: grid; gap: 4px; }
-.who .nm { display: flex; align-items: center; gap: 8px; font: 750 16px/1.2 var(--font-display); letter-spacing: -.01em; flex-wrap: wrap; }
-.who .at { font: 500 12px/1.4 var(--font-mono); color: var(--ink-3); }
-.who .tags { gap: 4px; }
-.who .tag { min-height: 20px; padding: 1px 6px; font-size: 10px; }
-.chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.chk {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 9px; border: 1px solid var(--line-3); border-radius: 3px;
-  font: 600 11px/1.2 var(--font-mono); letter-spacing: .04em; color: var(--ink-2); background: var(--bg-3); white-space: nowrap; --od-icon-size: 12px;
+.tbl td { padding: 10px 12px; height: 56px; border-bottom: 1px solid var(--line-2); vertical-align: middle; color: var(--ink-2); }
+.tbl th:first-child, .tbl td:first-child { padding-left: 0; }
+.tbl th:last-child, .tbl td:last-child { padding-right: 0; }
+.tbl .num { text-align: right; white-space: nowrap; }
+.tbl .strong { color: var(--ink); font-weight: 600; }
+.tbl .mono { font-size: 13px; }
+.tbl .client { max-width: 200px; }
+.tbl tr.group td { height: auto; padding-top: 22px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.tbl tr.sel td { background: var(--tint); }
+.tbl .acts { display: flex; justify-content: flex-end; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.out-ok, .out-bad, .out-idle { white-space: nowrap; }
+.foot-note { margin-top: 12px; font-size: 13px; color: var(--ink-3); }
+
+/* ranked list */
+.rank td { height: 84px; }
+.rank .rk { font: 600 12px/1 var(--font-mono); color: var(--ink-4); width: 44px; }
+.rank .nm { font: 800 19px/1.2 var(--font-display); letter-spacing: -.015em; color: var(--ink); }
+.rank .nmbtn { background: none; border: 0; padding: 0; min-height: var(--tap); display: inline-flex; align-items: center; gap: 10px; text-align: left; }
+.rank .nmline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.aibar { display: inline-block; width: 64px; height: 4px; background: var(--tint-2); border-radius: 2px; overflow: hidden; vertical-align: middle; margin-right: 10px; }
+.aibar span { display: block; height: 100%; background: var(--ink-2); }
+.ai { font: 600 16px/1 var(--font-mono); color: var(--ink); white-space: nowrap; }
+.speedcell { display: grid; gap: 6px; }
+.none { font: 500 12px/1.4 var(--font-mono); color: var(--ink-4); }
+.rank tr.dim .nm { color: var(--ink-3); }
+
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 24px; margin-bottom: 8px; }
+.filters .field { width: min(320px, 100%); }
+.field { display: grid; gap: 6px; }
+
+/* model detail */
+.detail-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
+.detail-head h2 { font: 800 clamp(28px, 2.6vw, 34px)/1.05 var(--font-display); letter-spacing: -.028em; display: flex; align-items: center; gap: 12px; }
+.detail-head h2 .sw { width: 14px; height: 14px; }
+.lead { font-size: 17px; color: var(--ink); margin-top: 10px; }
+.strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 40px; padding: 22px 0; margin: 22px 0 8px; border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); }
+.strip .od-stat { --od-gap: 8px; }
+details.about { border-bottom: 1px solid var(--line-2); }
+details.about summary {
+  display: flex; align-items: center; gap: 10px; min-height: var(--tap); cursor: pointer; list-style: none;
+  font: 600 12px/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); --od-icon-size: 16px;
 }
-.chk .v { font-weight: 500; letter-spacing: 0; color: var(--ink-3); }
-.chk.pass { border-color: color-mix(in srgb, var(--ok) 55%, transparent); color: var(--ink); }
-.chk.pass .g { color: var(--ok); }
-.chk.fail { border-color: var(--bad-line); background: var(--bad-tint); color: var(--ink); }
-.chk.fail .g { color: var(--bad); }
-.chk.fail .v { color: var(--bad-text); }
-.chk.prefer { border-color: var(--accent-line); background: var(--accent-tint); color: var(--ink); }
-.chk.prefer .g { color: var(--accent); }
-.chk.info { background: transparent; border-style: solid; border-color: var(--line); }
-.chk.info .g { color: var(--ink-4); }
-.chk.after { opacity: .5; border-style: dashed; }
-.chk.unknown { border-style: dashed; background: transparent; }
-.outcome { display: grid; gap: 3px; justify-items: start; text-align: left; }
-.outcome .o { display: inline-flex; align-items: center; gap: 7px; font: 700 11px/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
-.outcome .o i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--ink-4); }
-.outcome .w { font: 500 12px/1.4 var(--font-mono); color: var(--ink-3); }
-.winner .outcome .o { color: var(--accent); }
-.winner .outcome .o i { background: var(--accent-fill); border-color: var(--accent-fill); }
-.next .outcome .o { color: var(--ink); }
-.next .outcome .o i { border-color: var(--ink-2); }
-.dropped .outcome .o { color: var(--bad-text); }
-.dropped .outcome .o i { border-color: var(--bad); background: var(--bad); }
-.legend-flow { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 18px 0 0; padding-top: 12px; border-top: 1px dashed var(--line); font: 500 12px/1.4 var(--font-mono); color: var(--ink-3); }
-.legend-flow span { display: inline-flex; align-items: center; gap: 6px; }
-.legend-flow .chk { min-height: 20px; padding: 1px 6px; font-size: 10px; }
-.harness-note { font: 500 12px/1.4 var(--font-mono); color: var(--ink-3); }
+details.about summary::-webkit-details-marker { display: none; }
+details.about[open] summary .od-icon { transform: rotate(90deg); }
+details.about summary .od-icon { transition: transform var(--dur) var(--ease); }
+details.about .prose { padding: 4px 0 18px; }
+.src-legend { display: flex; flex-wrap: wrap; gap: 6px 24px; margin-bottom: 4px; }
+.recipe-nm { font: 750 16px/1.2 var(--font-display); color: var(--ink); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.recipe-cell { display: grid; gap: 6px; }
+.recipe-sub { font: 500 12px/1.4 var(--font-mono); color: var(--ink-3); }
+.numcell { display: grid; gap: 4px; justify-items: end; }
+.numcell .fig { font-size: 26px; letter-spacing: -.02em; }
+.numcell .val { font-size: 18px; }
+.numcell .src-line { justify-content: flex-end; }
 
+/* replay dialog */
+.replay {
+  width: min(780px, calc(100vw - 32px)); max-height: min(720px, calc(100vh - 48px)); padding: 0;
+  background: var(--bg-2); color: var(--ink); border: 0; border-radius: var(--r-md); box-shadow: var(--shadow-float);
+  overflow: hidden;
+}
+.replay[open] { display: flex; flex-direction: column; animation: pop-in 200ms var(--ease); }
+.replay::backdrop { background: var(--backdrop); }
+.rp-head { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--line); }
+.rp-head .lbl { color: var(--ink-2); }
+.rp-meter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 32px; padding: 18px 20px; border-bottom: 1px solid var(--line-2); }
+.rp-meter .od-stat { --od-gap: 6px; }
+.rp-out { flex: 1; min-height: 200px; overflow-y: auto; padding: 20px; font-size: 15px; line-height: 1.6; }
+.rp-out p { max-width: 68ch; color: var(--ink); }
+.rp-out p + pre, .rp-out pre + p { margin-top: 14px; }
+.rp-out pre {
+  margin: 0; padding: 16px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm);
+  font: 400 13px/1.65 var(--font-mono); color: var(--ink); overflow-x: auto; white-space: pre;
+}
+.caret { display: inline-block; width: .55em; height: 1.15em; margin-left: 1px; background: var(--accent); vertical-align: text-bottom; animation: blink 1s steps(2, start) infinite; }
+@keyframes blink { to { visibility: hidden; } }
+.rp-note { display: flex; gap: 10px; align-items: flex-start; padding: 14px 20px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.5; color: var(--ink-2); background: var(--tint); }
+.rp-note .src { margin-top: 5px; }
+.rp-status { font: 500 12px/1.4 var(--font-mono); color: var(--ink-3); }
 
-/* a flow in a narrow place (the tester, a phone): the request on top, each member as two lines */
-.flow.stack { grid-template-columns: minmax(0, 1fr); row-gap: 16px; }
-.flow.stack .req-col { position: static; }
-.flow.stack .req { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 22px; }
-.flow.stack .req b { margin: 0; }
-.flow.stack .req::after { top: 100%; left: 30px; width: 1px; height: 16px; }
-.flow.stack .members::before, .flow.stack .mrow::before { display: none; }
-.flow.stack .mrow { grid-template-columns: 24px minmax(0, 1fr) auto; row-gap: 10px; }
-.flow.stack .mrow .chain { grid-column: 2 / -1; grid-row: 2; }
-.flow.stack .mrow .outcome { justify-items: end; text-align: right; grid-column: 3; grid-row: 1; }
-.flow.stack .mrow .who { grid-column: 2; grid-row: 1; }
+/* draft editor */
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font: 500 12px/1.4 var(--font-mono); color: var(--ink-3); }
+.crumbs button { background: none; border: 0; min-height: var(--tap); padding: 0; color: var(--ink-2); text-decoration: underline; text-underline-offset: 4px; font: inherit; }
+.draft-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 32px 48px; align-items: start; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 24px; }
+.dfield { display: grid; gap: 8px; align-content: start; }
+.dfield .lblrow { display: flex; align-items: center; gap: 8px; min-height: 20px; }
+.chg-mark { display: none; align-items: center; gap: 6px; font: 600 10px/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.chg-mark::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.dfield.changed .chg-mark { display: inline-flex; }
+.dfield.changed .input { border-color: var(--accent-line); }
+.dfield .defrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--tap); font: 500 12px/1.4 var(--font-mono); color: var(--ink-3); }
+.dfield .help { font-size: 13px; line-height: 1.45; color: var(--ink-3); }
+.dfield .err { font-size: 13px; color: var(--bad-text); }
+.dfield.invalid .input { border-color: var(--bad-line); box-shadow: 0 0 0 3px var(--bad-tint); }
+.argv {
+  margin: 0; padding: 18px; background: var(--bg-3); border: 1px solid var(--line); border-radius: var(--r-sm);
+  font: 400 13px/1.75 var(--font-mono); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.argv .bin { color: var(--ink); font-weight: 600; }
+.argv .chg { background: var(--accent-tint); color: var(--accent); border-radius: 2px; padding: 1px 3px; font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 24px; margin-top: 28px; border-top: 1px solid var(--line); }
+.actions .spacer { flex: 1; }
+.status { font: 500 13px/1.4 var(--font-mono); color: var(--ink-2); min-height: 20px; margin-top: 12px; }
 
-/* tester */
-.tester { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 0 40px; align-items: start; }
-.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 4px 0 24px; }
-.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
-.field .input input { width: 100%; }
-.view .banner { margin: 0 0 22px; }
-.field > .lbl { display: flex; justify-content: space-between; }
-.presets { display: flex; flex-wrap: wrap; gap: 6px; }
-.preset { min-height: 44px; padding: 0 12px; background: var(--veil-2); border: 1px solid var(--line-3); border-radius: var(--r-sm); font: 600 13px/1.2 var(--font-sans); color: var(--ink-2); text-align: left; }
-.preset[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
-.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
-.toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 0 12px; border: 1px solid var(--line-3); border-radius: var(--r-sm); background: var(--bg-3); }
-.toggle span:first-child { font-weight: 600; font-size: 14px; }
-.sw-ui { position: relative; width: 40px; height: 22px; border-radius: 11px; background: var(--tint-2); border: 1px solid var(--line-3); flex: none; }
-.sw-ui::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink-3); transition: transform var(--dur) var(--ease); }
-.sw-ui.on { background: var(--accent-fill); border-color: var(--accent-fill); }
-.sw-ui.on::after { transform: translateX(18px); background: var(--on-accent); }
-.slider { position: relative; height: 44px; display: flex; align-items: center; }
-.slider i { position: absolute; left: 0; right: 0; height: 4px; border-radius: 2px; background: var(--tint-2); }
-.slider i b { display: block; height: 100%; border-radius: 2px; background: var(--accent-fill); }
-.slider u { position: absolute; width: 18px; height: 18px; border-radius: 50%; background: var(--accent-fill); border: 3px solid var(--bg); box-shadow: 0 0 0 1px var(--accent-fill); transform: translateX(-9px); }
-.slider-scale { display: flex; justify-content: space-between; font: 500 11px/1 var(--font-mono); color: var(--ink-4); margin-top: -6px; }
-.slider-scale span { position: relative; }
-.ticks { position: relative; height: 14px; margin-top: -8px; font: 500 11px/1 var(--font-mono); color: var(--ink-4); }
-.ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-.ticks span:first-child { transform: none; }
-.ticks span:last-child { transform: translateX(-100%); }
-.result-head { padding: 4px 0 20px; display: grid; gap: 10px; }
-.verdict { font: 800 clamp(26px, 2.6vw, 34px)/1.12 var(--font-display); letter-spacing: -.025em; }
-.verdict em { font-style: normal; color: var(--accent); }
-.because { color: var(--ink-2); max-width: 74ch; }
-.needs { display: flex; flex-wrap: wrap; gap: 6px; }
-.why-list { margin: 22px 0 0; padding: 0; list-style: none; display: grid; gap: 0; counter-reset: why; border-top: 1px solid var(--line); }
-.why-list li { counter-increment: why; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line-2); font-size: 14px; color: var(--ink-2); }
-.why-list li::before { content: counter(why); font: 700 13px/1.6 var(--font-mono); color: var(--accent); }
-.why-list b { color: var(--ink); }
-.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin-top: 8px; border: 1px solid var(--line-3); border-radius: var(--r-sm); background: var(--veil); }
-.compare > div { padding: 16px 18px; display: grid; gap: 6px; align-content: start; }
-.compare > div + div { border-left: 1px solid var(--line); }
-.compare .big { font: 750 19px/1.2 var(--font-display); letter-spacing: -.01em; }
-.compare .rs { font: 500 13px/1.45 var(--font-mono); color: var(--ink-2); }
-.compare .foot { grid-column: 1 / -1; align-items: center; border-top: 1px solid var(--line); border-left: 0 !important; padding: 12px 18px; display: flex; gap: 10px; align-items: flex-start; color: var(--ink-2); font-size: 14px; }
-.same { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; font: 700 11px/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ok); }
-.recent-pick { display: grid; gap: 0; border: 1px solid var(--line-3); border-radius: var(--r-sm); background: var(--bg-3); }
-.recent-pick button { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 44px; padding: 6px 12px; background: none; border: 0; border-bottom: 1px solid var(--line-2); text-align: left; font: 500 12px/1.35 var(--font-mono); color: var(--ink-2); }
-.recent-pick button:last-child { border-bottom: 0; }
-.recent-pick button[aria-pressed="true"] { background: var(--accent-tint); color: var(--ink); }
-.dry { display: flex; gap: 10px; align-items: flex-start; margin-top: 18px; font-size: 13px; color: var(--ink-3); --od-icon-size: 16px; }
-.dry .od-icon { margin-top: 2px; flex: none; }
+/* fleet */
+.hosts { border-top: 1px solid var(--line-2); }
+.host-row {
+  display: grid; grid-template-columns: minmax(200px, 1.1fr) minmax(220px, 1.3fr) minmax(160px, 1fr) auto; gap: 16px 32px; align-items: center;
+  padding: 20px 0; border-bottom: 1px solid var(--line-2);
+}
+.host-row .hname { font: 800 22px/1.1 var(--font-display); letter-spacing: -.02em; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.host-row .od-stat { --od-gap: 6px; }
+.host-row.down .msg { grid-column: 2 / 4; color: var(--ink-2); font-size: 14px; }
 
-/* editor */
-.editor { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 0 40px; align-items: start; }
-.edit-flow .mrow { grid-template-columns: 44px 188px minmax(0, 1fr) 96px; }
-.edit-flow .members::before { display: none; }
-.edit-flow .mrow::before { display: none; }
-.edit-flow .req::after { display: none; }
-.edit-flow .flow { grid-template-columns: minmax(0, 1fr); }
-.grip { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: var(--ink-3); cursor: grab; --od-icon-size: 18px; }
-.mrow.lifted { box-shadow: var(--shadow-float); background: var(--bg-2); border-color: var(--accent); transform: translateY(-4px); z-index: 2; }
-.drop-line { height: 3px; border-radius: 2px; background: var(--accent-fill); margin: -6px 0; position: relative; }
-.drop-line::before { content: ""; position: absolute; left: -2px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent-fill); }
-.row-acts { display: flex; gap: 0; justify-content: flex-end; }
-.row-acts .btn-icon { width: 44px; height: 44px; }
-.mrow.added { border-color: var(--accent-line); border-style: dashed; }
-.badge-new { font: 700 10px/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--accent-line); padding: 3px 5px; border-radius: 2px; }
-.add-row { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 14px; border: 1px dashed var(--line-3); border-radius: var(--r-sm); background: transparent; color: var(--accent); font: 650 14px/1 var(--font-sans); width: 100%; text-align: left; }
-.picker { border: 1px solid var(--line-3); border-radius: var(--r-md); background: var(--bg-2); box-shadow: var(--shadow-float); padding: 8px; display: grid; gap: 2px; }
-.pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 52px; padding: 6px 10px; border-radius: var(--r-sm); background: none; border: 0; text-align: left; }
-.pick .nm { font: 700 15px/1.2 var(--font-display); }
-.pick .ds { font: 500 12px/1.35 var(--font-mono); color: var(--ink-3); }
-.pick.off { opacity: .55; }
-.side { display: grid; gap: 0; position: sticky; top: 16px; }
-.side-sec { padding: 18px 0; border-top: 1px solid var(--line); display: grid; gap: 10px; }
-.side-sec:first-child { border-top: 0; padding-top: 4px; }
-.seg3 { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line-3); border-radius: var(--r-sm); padding: 2px; gap: 2px; }
-.seg3 button { min-height: 44px; background: none; border: 0; border-radius: 3px; font: 600 11px/1.2 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
-.seg3 button[aria-pressed="true"] { background: var(--tint-2); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
-.diff { margin: 0; padding: 12px 0; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg-3); font: 500 12px/1.65 var(--font-mono); overflow-x: auto; }
-.diff div { padding: 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-3); }
-.diff .add { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ink); }
-.diff .del { background: var(--bad-tint); color: var(--ink); }
-.diff .add::before { content: "+ "; color: var(--ok); }
-.diff .del::before { content: "- "; color: var(--bad); }
-.diff div:not(.add):not(.del)::before { content: "  "; }
-.okline, .badline { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--ink-2); --od-icon-size: 16px; }
-.okline .od-icon { color: var(--ok); margin-top: 2px; flex: none; }
-.badline { padding: 12px 14px; border: 1px solid var(--bad-line); background: var(--bad-tint); border-radius: var(--r-sm); }
-.badline .od-icon { color: var(--bad); margin-top: 2px; flex: none; }
-.rollout { display: grid; gap: 0; border: 1px solid var(--line); border-radius: var(--r-sm); }
-.rollout > div { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line-2); font: 500 12px/1.45 var(--font-mono); color: var(--ink-2); }
-.rollout > div:last-child { border-bottom: 0; }
-.rollout b { color: var(--ink); font-weight: 600; }
-.savebar { display: grid; gap: 8px; }
-.savebar .btn { width: 100%; }
-.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font: 500 12px/1.5 var(--font-mono); color: var(--ink-3); }
-.kv dd { color: var(--ink-2); }
-.cmdline { font: 500 13px/1.5 var(--font-mono); padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg-3); color: var(--ink-2); overflow-x: auto; white-space: nowrap; }
-.mode-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; padding: 12px 16px; margin-bottom: 22px; border: 1px solid var(--accent-line); background: var(--accent-tint); border-radius: var(--r-sm); }
-.mode-bar strong { font: 700 15px/1.3 var(--font-sans); }
-.mode-bar span { color: var(--ink-2); font-size: 14px; }
+/* centred states */
+.center {
+  min-height: 62vh; display: grid; place-content: center; justify-items: center; text-align: center; gap: 14px; padding: 48px 16px;
+}
+.center h2 { font: 800 clamp(26px, 3vw, 34px)/1.1 var(--font-display); letter-spacing: -.025em; }
+.center p { max-width: 52ch; color: var(--ink-2); }
+.empty {
+  padding: 48px 24px; text-align: center; display: grid; justify-items: center; gap: 10px;
+  border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); background: var(--veil-2);
+}
+.empty h3 { font: 800 19px/1.2 var(--font-display); letter-spacing: -.01em; }
+.empty p { max-width: 56ch; color: var(--ink-2); font-size: 14px; }
+.empty .lbl { color: var(--ink-4); }
+.rail-empty { padding: 20px 0; border-top: 1px solid var(--line); }
+.rail-empty h3 { font: 800 16px/1.2 var(--font-display); margin-bottom: 6px; }
+
+/* pairing */
+.pair { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 18px; padding: 24px; text-align: center; }
+.pair .wordmark { font-size: clamp(56px, 8vw, 88px); }
+.pair .msg { display: inline-flex; align-items: center; gap: 12px; font: 600 17px/1.4 var(--font-sans); }
+.pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); animation: pulse 1.4s var(--ease) infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+.pair .hint { max-width: 44ch; color: var(--ink-2); }
+.pair .steps { display: grid; gap: 8px; margin-top: 12px; padding: 16px 20px; background: var(--veil); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); text-align: left; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 1180px) {
   .col { padding: 0 28px 56px; }
-  .mrow { grid-template-columns: 24px 168px minmax(0, 1fr); }
-  .mrow .outcome { grid-column: 2 / -1; grid-row: 2; grid-auto-flow: column; justify-content: start; gap: 10px; align-items: center; }
-  .editor, .tester { grid-template-columns: 1fr; }
-  .side { position: static; }
-  .req-col { position: static; }
+  .ro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .draft-grid { grid-template-columns: 1fr; }
+  .host-row { grid-template-columns: minmax(180px, 1fr) minmax(200px, 1.2fr) auto; }
+  .host-row .last { display: none; }
+}
+@media (max-width: 1023px) {
+  .readouts { grid-template-columns: 1fr; }
+  .ro-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .speed-charts { grid-template-columns: 1fr; }
 }
 @media (max-width: 859px) {
   .app { grid-template-columns: 1fr; }
-  .rail { position: relative; height: auto; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); padding: 16px 24px; }
-  .rail .rail-body, .rail .hostline, .rail .seg { display: none; }
-  .rail-head { padding-bottom: 8px; }
-  .rail-sum { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--line); }
-  .rail-sum .fig { font-size: 30px; }
+  .rail { position: relative; height: auto; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); padding: 20px 24px 24px; }
+  .rail-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; }
+  .rail-body > .gauge { grid-column: 1; }
+  .rail-body > .deps, .rail-body > .outside { grid-column: 2; }
+  .rail-body > .cta-wrap, .rail-body > .rail-foot, .rail-body > .ro-note, .rail-body > .rail-empty { grid-column: 1 / -1; }
+  .rail-head { grid-template-columns: 1fr auto; align-items: center; }
+  .rail-head .brand { grid-column: 1 / -1; }
   .col { padding: 0 24px 56px; }
-  .flow { grid-template-columns: 1fr; row-gap: 14px; }
-  .req::after { display: none; }
-  .members::before, .mrow::before { display: none; }
+  .topbar .win { margin-left: 0; }
+  .pop { width: min(360px, calc(100vw - 48px)); }
+}
+@media (max-width: 760px) {
+  .tbl.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .tbl.stack, .tbl.stack tbody { display: block; }
+  .tbl.stack tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; padding: 16px 0; border-bottom: 1px solid var(--line-2); }
+  .tbl.stack td { display: block; height: auto; padding: 0; border: 0; text-align: left; }
+  .tbl.stack td::before { content: attr(data-label); display: block; margin-bottom: 4px; font: 600 10px/1.4 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+  .tbl.stack td[data-label=""]::before { display: none; }
+  .tbl.stack td.wide { grid-column: 1 / -1; }
+  .tbl.stack .num { text-align: left; }
+  .tbl.stack .acts { justify-content: flex-start; flex-wrap: wrap; }
+  .tbl.stack .numcell { justify-items: start; }
+  .tbl.stack .numcell .src-line { justify-content: flex-start; }
+  .tbl.stack tr.group { display: block; padding: 22px 0 8px; border-bottom: 1px solid var(--line); }
+  .tbl.stack tr.group td::before { display: none; }
+  .tbl.stack .client { max-width: none; }
+  .rank.stack .rk { display: none; }
+  .strip { grid-template-columns: 1fr; gap: 16px; }
+  .fields { grid-template-columns: 1fr; }
+  .host-row { grid-template-columns: 1fr; gap: 12px; }
+  .host-row.down .msg { grid-column: 1; }
 }
 @media (max-width: 559px) {
-  :root { --fig: 38px; }
+  :root { --fig: 38px; --fig-hero: 44px; }
   .col { padding: 0 16px 48px; }
-  .rail { padding: 14px 16px; }
+  .rail { padding: 16px 16px 12px; }
+  .rail-head { padding-bottom: 12px; grid-template-columns: 1fr; }
+  .rail-toggle {
+    display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; width: 100%; min-height: 64px;
+    padding: 12px 0; background: none; border: 0; border-top: 1px solid var(--line); text-align: left; --od-icon-size: 20px;
+  }
+  .rail-toggle .fig { font-size: 30px; }
+  .rail-toggle .bar { grid-column: 1 / -1; margin: 4px 0 0; }
+  .rail-toggle .od-icon { transition: transform var(--dur) var(--ease); color: var(--ink-2); }
+  .rail-toggle[aria-expanded="true"] .od-icon { transform: rotate(180deg); }
+  .rail:not(.open) .rail-body { display: none; }
+  .rail-body { grid-template-columns: 1fr; }
+  .rail-body > * { grid-column: 1 / -1 !important; }
+  .rail-body > .gauge { display: none; }
+  .view { padding-top: 20px; }
+  .ro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .speed-ro { grid-template-columns: 1fr; }
   .topbar { gap: 10px 12px; padding: 12px 0; }
   .topbar .tabs { width: 100%; overflow-x: auto; }
   .topbar .tab { flex: 1; padding: 0 8px; }
-  .mrow { grid-template-columns: 24px minmax(0, 1fr); padding: 12px; }
-  .mrow .chain { grid-column: 1 / -1; }
-  .mrow .outcome { grid-column: 1 / -1; grid-row: auto; }
-  .edit-flow .mrow { grid-template-columns: 44px minmax(0, 1fr) auto; }
-  .edit-flow .mrow .grip { grid-column: 1; grid-row: 1; }
-  .edit-flow .mrow .who { grid-column: 2; grid-row: 1; }
-  .edit-flow .mrow .row-acts { grid-column: 3; grid-row: 1; }
-  .edit-flow .mrow .chain { grid-column: 1 / -1; grid-row: 2; }
-  .two { grid-template-columns: 1fr; }
-  .compare { grid-template-columns: 1fr; }
-  .compare > div + div { border-left: 0; border-top: 1px solid var(--line); }
-  .pool-name { font-size: 22px; }
-  .view-actions .btn { flex: 1 1 auto; }
-  .chk { white-space: normal; }
+  .topbar .win { width: 100%; }
+  .replay { width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
+  .rp-head { padding-left: 16px; }
+  .rp-out, .rp-meter { padding-left: 16px; padding-right: 16px; }
+  .actions .spacer { display: none; }
+  .actions .btn { flex: 1 1 auto; }
 }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
-</style>
-</head>
 
-<body>
-<div id="topo" aria-hidden="true"></div>
-<div id="app" class="app">
-  <aside id="rail" class="rail" aria-label="Host state and actions"></aside>
-  <div class="col">
-    <header id="topbar" class="topbar"></header>
-    <main id="main" tabindex="-1"></main>
-  </div>
-</div>
+.app{--rail-w:260px}.col{padding:0 28px 48px}.rail{padding:24px 20px}.topbar{gap:12px}.topbar .tab{padding:0 12px}.poolhead{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:28px 0 20px}.pooltitle{display:flex;gap:16px;align-items:center}.pooltitle select{font-size:28px;font-weight:800}.control{min-height:44px;background:var(--bg-2);border:1px solid var(--line-3);border-radius:4px;padding:8px;color:var(--ink);max-width:100%}.scenario{background:var(--veil);border-block:1px solid var(--line);padding:16px 0}.presets{display:flex;gap:8px;flex-wrap:wrap}.presets button{font-size:12px;padding:0 10px}.presets button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}.fields{display:flex;flex-wrap:wrap;gap:12px;margin-top:12px;align-items:end}.fields label{display:grid;gap:4px;font-size:12px;color:var(--ink-2)}.fields .prompt{flex:1;min-width:190px}.fields input[type=range]{width:100%;height:44px;accent-color:var(--accent)}.checklabel{display:flex!important;align-items:center;min-height:44px;gap:8px!important}.checklabel input{width:18px;height:18px;accent-color:var(--accent)}.sheet-handle{display:none}.graphhead{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:22px 0 12px}.circuit{position:relative;display:grid;grid-template-columns:120px minmax(0,1fr) 135px;gap:36px;align-items:start;padding:20px 0}.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}.wire{fill:none;stroke:var(--ink-4);stroke-width:1.6}.wire.drop{stroke-dasharray:5 6}.wire.lit{stroke:var(--accent);stroke-width:3.5;filter:drop-shadow(0 0 4px var(--accent-line))}.terminal,.member{position:relative;background:var(--bg-2);border:1px solid var(--line-3);border-radius:6px;z-index:1}.terminal{padding:16px 12px;margin-top:38px;overflow-wrap:anywhere}.terminal b{display:block;font-size:18px;margin:8px 0}.terminal.answer{border-color:var(--accent);background:var(--bg-2)}.members{display:grid;gap:38px;min-width:0}.member{padding:14px 16px}.member.winner{border-color:var(--accent);background:var(--bg-3)}.member.invalid{border-color:var(--bad);background:var(--bad-tint)}.member.lifted{outline:2px solid var(--accent);outline-offset:4px;box-shadow:var(--shadow-float)}.member-head{display:flex;justify-content:space-between;gap:12px;align-items:start}.member h2{font-size:20px;letter-spacing:-.02em;overflow-wrap:anywhere}.member .meta{font-size:11px}.winnerword{color:var(--accent);font-size:12px;font-weight:700}.checks{display:flex;gap:5px;flex-wrap:wrap;margin-top:12px}.chip{font:500 10px/1.5 var(--font-mono);padding:3px 6px;border:1px solid var(--line-3);border-radius:3px;background:var(--bg-2);color:var(--ink-2)}.chip.fail{color:var(--bad-text);border-color:var(--bad-line)}.chip.prefer{color:var(--accent);border-color:var(--accent-line)}.edge-chip{position:relative;z-index:2;display:table;margin:-28px 0 8px -20px;max-width:100%;font-size:11px;background:var(--bg);border:1px dashed var(--ink-4);padding:4px 8px;color:var(--ink-2)}.toggles{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;border-top:1px solid var(--line-2)}.toggles label{font-size:11px;min-height:44px;display:flex;align-items:center;gap:5px}.toggles input{accent-color:var(--accent);width:16px;height:16px}.node-tools{display:flex;gap:4px}.node-tools button{min-width:44px;min-height:44px;padding:0}.dropmarker{border-top:2px dashed var(--accent);color:var(--accent);font:11px var(--font-mono);padding-top:8px}.add{border:1px dashed var(--ink-4);background:var(--veil);min-height:60px;color:var(--ink-2)}.validation{margin-top:16px;padding:14px;border:1px solid var(--line-3);background:var(--bg-2);overflow-wrap:anywhere}.validation.bad{border-color:var(--bad);color:var(--bad-text)}.savebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px 0}.diff{font:12px/1.6 var(--font-mono);color:var(--accent);flex:1;min-width:200px}.recent{margin-top:24px;border-top:1px solid var(--line);padding-top:20px}.recent h2{font-size:20px;margin-bottom:12px}.request{width:100%;display:grid;grid-template-columns:55px 1fr 60px 1fr 1.6fr;text-align:left;gap:12px;align-items:center;min-height:56px;padding:12px 0;background:none;color:var(--ink-2);border:0;border-bottom:1px solid var(--line);font-size:12px}.request:hover{color:var(--ink);background:var(--tint)}.request.selected{color:var(--accent)}.compare{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:16px;padding:20px;border:1px solid var(--accent-line);background:var(--veil)}.compare p{font-size:14px;margin-top:8px}.compare .explain{grid-column:1/-1;color:var(--ink-3)}.legendline{font:11px var(--font-mono);color:var(--ink-3)}dialog{width:min(540px,calc(100% - 32px));max-height:85vh;overflow:auto;background:var(--bg-2);color:var(--ink);border:1px solid var(--line-3);border-radius:8px;padding:24px}dialog::backdrop{background:var(--backdrop)}.pick{width:100%;margin-top:12px;text-align:left;display:flex;flex-direction:column;align-items:start;gap:6px;padding:12px;white-space:normal}.pick small{font-weight:400}.pick:disabled{opacity:.65}.sheet-handle span{display:block}.demo-note{font:11px var(--font-mono);color:var(--ink-3);margin-top:12px}.rail .seg-b{min-height:44px}.railhost{display:flex;justify-content:space-between;padding:8px 0}.status-note{font-size:12px;color:var(--ink-3)}.sr-status{min-height:20px}.strategy{display:flex;align-items:center;gap:8px}.navnote{padding:8px 0;font-size:12px;color:var(--ink-3)}
+@media(max-width:1100px){.app{--rail-w:220px}.col{padding-inline:20px}.circuit{grid-template-columns:92px minmax(0,1fr) 102px;gap:22px}.tab{font-size:11px!important}.terminal{padding:12px 8px}}
+@media(max-width:760px){.app{display:block}.rail{position:relative;height:auto;padding:16px;border-right:0;border-bottom:1px solid var(--line)}.rail-head{padding-bottom:0}.rail-body{display:none}.rail.open .rail-body{display:grid}.rail-toggle{display:inline-flex}.col{padding:0 16px 240px}.topbar{padding:12px 0}.topbar .tabs{width:100%;justify-content:space-between}.topbar .tab{padding:0 8px}.poolhead{margin-top:20px}.pooltitle{gap:8px}.pooltitle select{font-size:24px}.poolhead .btn{padding:0 12px}.circuit{grid-template-columns:1fr;gap:32px;padding:12px 0 20px 30px}.terminal{margin:0;width:calc(100% - 16px);min-height:92px}.members{gap:36px;padding-right:16px}.member{padding:12px}.edge-chip{margin-left:0;font-size:10px}.toggles{gap:0 8px}.toggles label{font-size:11px}.member h2{font-size:18px}.scenario{position:fixed;bottom:0;left:0;right:0;z-index:30;background:var(--bg-2);border:1px solid var(--line-3);border-radius:16px 16px 0 0;padding:0 16px max(16px,env(safe-area-inset-bottom));max-height:70vh;overflow-y:auto;box-shadow:var(--shadow-float)}.sheet-handle{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;width:100%;height:44px;background:none;border:0;color:var(--ink-2);font:11px var(--font-mono)}.sheet-handle:before{content:'';width:36px;height:4px;border-radius:4px;background:var(--ink-4)}.scenario .presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}.scenario .presets button:last-child{grid-column:1/-1}.scenario .presets button{white-space:normal;min-height:44px}.scenario:not(.open) .fields{display:none}.scenario.open .fields{display:grid;grid-template-columns:1fr 1fr}.scenario.open .prompt{grid-column:1/-1}.fields label{min-width:0}.fields .control{width:100%}.request{grid-template-columns:45px 1fr 48px;gap:8px}.request span:nth-child(4){grid-column:2}.request span:nth-child(5){grid-column:2/4}.compare{grid-template-columns:1fr;gap:12px;padding:16px}.compare .explain{grid-column:1}.graphhead{margin-top:20px}.legendline{line-height:1.7}.savebar{align-items:stretch}.savebar .diff{flex-basis:100%}.strategy{font-size:12px}.sheet-space{height:0}.col.sheet-open{padding-bottom:560px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style></head><body><div id="topo" aria-hidden="true"><svg viewBox="0 0 1440 1100" preserveAspectRatio="xMidYMid slice" id="contours"></svg></div>
+<div class="app"><aside class="rail" id="rail"><div class="rail-head"><div class="od-row brand"><span class="wordmark"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" style="color:var(--accent)"><path fill="currentColor" fill-rule="evenodd" d="M7 1h2v3h6V1h2v3h2v16h-2v3h-2v-3H9v3H7v-3H5V4h2zM12 6c1 4-4 5-3 9 1 4 7 3 7-1 0-2-2-3-2-5 0 3-2 3-2 3 1-3 0-4 0-6z"/></svg> vesta</span><button class="btn-icon rail-toggle" id="railToggle" aria-label="Toggle Host details" aria-expanded="false">☰</button></div><div class="hostline"><b>dev</b> · This Host</div><span class="lamp ok"><i></i>Ready · Demo</span></div><div class="rail-body"><section class="rail-sec gauge"><div class="lbl">VRAM · RTX 5090 32 GB</div><div class="fig md">23.5<small>/ 32.0 GiB</small></div><div class="bar"><span class="b-vesta" style="flex-basis:66.875%"></span><span class="b-other" style="flex-basis:6.5625%"></span></div><div class="gauge-legend"><span>vesta 21.4</span><span>other 2.1</span><span>free 8.5</span></div><p class="demo-note">Demo snapshot on dev</p></section><section class="rail-sec"><div class="lbl">Deployments</div><div class="dep-row"><span class="sw" style="--c:var(--m-atlas)"></span><div class="od-field od-fill"><b>atlas</b></div><span class="lamp idle"><i></i>Stopped</span></div><div class="dep-row"><span class="sw" style="--c:var(--m-coder)"></span><div class="od-field od-fill"><b>coder-3d</b><span class="meta">Group pair</span></div><span class="lamp ok"><i></i>Ready</span></div><div class="dep-row"><span class="sw" style="--c:var(--m-inkling)"></span><div class="od-field od-fill"><b>inkling</b><span class="meta">Group pair</span></div><span class="lamp ok"><i></i>Ready</span></div></section><section class="rail-sec"><div class="lbl">Fleet · 3 Hosts</div><div class="railhost"><b>dev</b><span class="lamp ok"><i></i>Up</span></div><div class="railhost"><b>dev-peer</b><span class="lamp ok"><i></i>Up</span></div><div class="railhost"><b>dev-down</b><span class="lamp bad"><i></i>Down</span></div></section><section class="rail-sec"><div class="lbl">Appearance</div><div class="seg"><button class="seg-b" data-theme-choice="dark">Dark</button><button class="seg-b" data-theme-choice="light">Light</button></div></section><p class="note">Local demo. Dry runs start nothing and never contact a Host.</p></div></aside>
+<div class="col" id="column"><header class="topbar"><span class="hostbtn"><span class="hn">dev</span><span class="pill">DEV</span><span class="sub">This Host</span></span><nav class="tabs" aria-label="Main"><button class="tab" data-nav="Telemetry">Telemetry</button><button class="tab" data-nav="Models">Models</button><button class="tab" aria-pressed="true" data-nav="Pools">Pools</button><button class="tab" data-nav="Roles">Roles</button></nav></header><div id="navnote" class="navnote" hidden></div><main><div class="poolhead"><div class="pooltitle"><h1 class="h-view">Pools</h1><select id="pool" class="control" aria-label="Pool"><option>auto</option><option>default</option><option>small</option></select></div><button id="edit" class="btn">Edit auto</button></div><p class="status-note">One Pool, from request to answer. Change the situation and follow the path.</p>
+<section class="scenario" id="scenario" aria-label="Scenario controls"><button class="sheet-handle" id="sheet" aria-expanded="false"><span>Scenario · expand controls</span></button><div class="presets" id="presets"></div><div class="fields"><label class="prompt">Prompt size <output id="tokensOut">8k tokens</output><input id="tokens" type="range" min="1" max="300" value="8" aria-label="Prompt size in thousands of tokens"></label><label class="checklabel"><input type="checkbox" id="tools">Tools</label><label class="checklabel"><input type="checkbox" id="images">Images</label><label>Harness<select class="control" id="harness"><option value="endpoint">Endpoint</option><option value="omp">omp</option><option value="claude">Claude Code</option></select></label><label>Role<select class="control" id="role"><option>chat</option><option>plan</option><option>code</option><option>sonnet</option></select></label><label>Reasoning effort<select class="control" id="effort"><option>low</option><option selected>medium</option><option>high</option></select></label></div></section>
+<div class="graphhead"><span class="lbl" id="graphTitle">Resolution · auto</span><span class="status-note" id="dry" role="status">Dry run on dev, 0.2 s ago, nothing started</span></div><div class="legendline">━━ Lit path &nbsp; ┄┄ Dropped &nbsp; ── Standby · Checks: ✓ pass · × fail · ↑ prefer · i info · ? unknown</div><div id="editStrategy" class="savebar" hidden><label class="strategy">Strategy · step <select id="strategy" class="control"><option>Off</option><option>Shadow</option><option selected>On</option></select></label><span class="status-note">Changes resolve before saving</span></div>
+<div class="circuit" id="circuit"><svg class="wires" id="wires" aria-hidden="true"></svg><div class="terminal" id="request"><span class="lbl">Request</span><b id="requestSize"></b><span class="meta" id="requestMeta"></span></div><div class="members" id="members"></div><div class="terminal answer" id="answer"><span class="lbl">Answer</span><b id="answerName"></b><span class="meta" id="answerReason"></span></div></div><div id="validation" class="validation" hidden></div><div class="savebar" id="savebar" hidden><div class="diff" id="diff"></div><button id="discard" class="btn">Discard</button><button id="save" class="btn btn-primary">Save to the Cookbook</button></div><p class="status-note sr-status" id="saveStatus" role="status"></p>
+<section class="recent"><div class="sec-head"><h2>Recent requests</h2><span class="meta">Demo history · select to replay</span></div><div id="history"></div><div class="compare" id="compare" hidden></div></section></main></div></div>
+<dialog id="picker" aria-labelledby="pickerTitle"><div class="member-head"><h2 id="pickerTitle">Add a member</h2><button class="btn-icon" id="closePicker" aria-label="Close picker">×</button></div><p class="note">Aliases that fit this chat Pool</p><div id="choices"></div><p class="note" style="margin-top:16px">Provider models are selected through Plans. They cannot answer the endpoint.</p></dialog>
 <script>
-(() => {
-'use strict';
-const $ = (s, r = document) => r.querySelector(s);
-const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const Q = new URLSearchParams(location.search);
-
-const ICONS = {
-  chev: '<path d="M6 9l6 6 6-6"/>',
-  check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
-  x: '<path d="M6 6l12 12M18 6L6 18"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
-  grip: '<circle cx="9" cy="6" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="18" r="1.3"/><circle cx="15" cy="18" r="1.3"/>',
-  up: '<path d="M6 14l6-6 6 6"/>',
-  down: '<path d="M6 10l6 6 6-6"/>',
-  play: '<path d="M8 5l11 7-11 7z"/>',
-  alert: '<path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5v.5"/>',
-  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.2"/>',
-  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
-  dash: '<path d="M7 12h10"/>',
-  q: '<path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17v.2"/>',
-  eye: '<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/>',
-  git: '<circle cx="7" cy="6" r="2"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="9" r="2"/><path d="M7 8v8M17 11c0 3-4 3-10 5"/>'
-};
-const icon = (n, label) => `<svg class="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}>${ICONS[n]}</svg>`;
-const sw = id => `<span class="sw" style="--c:var(${MC[id] || '--m-other'})"></span>`;
-const MC = { 'coder-3d': '--m-coder', inkling: '--m-inkling', atlas: '--m-atlas', glimmer: '--m-glimmer' };
-const lamp = (k, w) => `<span class="lamp ${k}"><i></i>${esc(w)}</span>`;
-
-/* ---------- theme ---------- */
-let themePref = (Q.get('theme') === 'light' || Q.get('theme') === 'dark') ? Q.get('theme') : 'dark';
-function applyTheme() { document.documentElement.dataset.theme = themePref === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : themePref; $$('[data-act="theme"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === themePref))); }
-/* ---------- contour background (marching squares) ---------- */
-function drawTopo() {
-  const W = 1600, H = 1000, S = 16, nx = W / S + 1, ny = Math.ceil(H / S) + 1;
-  const hills = [[260, 220, 250, 1], [880, 120, 300, .8], [1320, 600, 360, 1.1], [560, 760, 280, .9], [1520, 140, 190, .6], [60, 860, 240, .75], [1050, 1000, 240, .6], [760, 420, 160, .35]];
-  const f = (x, y) => {
-    let v = 0;
-    for (const [cx, cy, r, a] of hills) { const dx = x - cx, dy = y - cy; v += a * Math.exp(-(dx * dx + dy * dy) / (2 * r * r)); }
-    return v + .1 * Math.sin(x / 150 + y / 270) + .07 * Math.cos(y / 115 - x / 330);
-  };
-  const g = new Float32Array(nx * ny); let lo = Infinity, hi = -Infinity;
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const v = f(i * S, j * S); g[j * nx + i] = v; if (v < lo) lo = v; if (v > hi) hi = v; }
-  const N = 26, TABLE = { 1: [[3, 2]], 2: [[2, 1]], 3: [[3, 1]], 4: [[0, 1]], 5: [[3, 0], [2, 1]], 6: [[0, 2]], 7: [[3, 0]], 8: [[3, 0]], 9: [[0, 2]], 10: [[0, 1], [3, 2]], 11: [[0, 1]], 12: [[3, 1]], 13: [[2, 1]], 14: [[3, 2]] };
-  let out = '';
-  for (let k = 1; k < N; k++) {
-    const L = lo + (hi - lo) * k / N; let d = '';
-    for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-      const a = g[j * nx + i], b = g[j * nx + i + 1], c = g[(j + 1) * nx + i + 1], dd = g[(j + 1) * nx + i];
-      const idx = (a > L ? 8 : 0) | (b > L ? 4 : 0) | (c > L ? 2 : 0) | (dd > L ? 1 : 0);
-      const segs = TABLE[idx]; if (!segs) continue;
-      const x0 = i * S, y0 = j * S;
-      const pt = e => {
-        if (e === 0) return [x0 + S * (L - a) / (b - a), y0];
-        if (e === 1) return [x0 + S, y0 + S * (L - b) / (c - b)];
-        if (e === 2) return [x0 + S * (L - dd) / (c - dd), y0 + S];
-        return [x0, y0 + S * (L - a) / (dd - a)];
-      };
-      for (const [e1, e2] of segs) { const p = pt(e1), q = pt(e2); d += `M${p[0].toFixed(1)} ${p[1].toFixed(1)}L${q[0].toFixed(1)} ${q[1].toFixed(1)}`; }
-    }
-    out += `<path class="lv${k % 5 === 0 ? ' ix' : ''}" d="${d}"/>`;
-  }
-  $('#topo').innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" focusable="false">${out}</svg>`;
-}
-
-
-/* ---------- data (the shapes of POST /pools/explain, GET /pools and GET /pools/candidates; demo Hosts: dev, dev-peer, dev-down) ---------- */
-const OK = 'pass', NO = 'fail', PF = 'prefer', IN = 'info', UN = 'unknown';
-const k = (label, v, short, why) => ({ label, v, short, why: why || short || '' });
-
-/* Pools overview: "any request", so the checks that depend on the request show what the member can take, not a verdict. */
-const POOLS = [
-  { name: 'auto', summary: '3 members · 83 requests in 7 days', next: ['inkling', 'dev', 'it holds the card, so nothing switches'], strategy: 'step? (shadow)',
-    sent: 'omp · plan, claude-code · sonnet',
-    members: [
-      { name: 'inkling', where: 'on dev', tags: ['chat', 'vision', '256k'], standing: 'winner', out: ['Answers', 'holds the card'],
-        checks: [k('Served', OK, 'dev'), k('Fits', OK, 'dev'), k('Vision', IN, 'takes images'), k('Context', IN, '256k'), k('Loaded', PF, 'holds the card')] },
-      { name: 'glimmer', where: 'on dev-peer', tags: ['chat', '131k'], standing: 'standby', out: ['Standby', 'when inkling cannot answer'],
-        checks: [k('Served', OK, 'dev-peer'), k('Host', OK, 'up'), k('Fits', UN, 'dev-peer decides'), k('Vision', IN, 'no images'), k('Context', IN, '131k'), k('Loaded', IN, 'not loaded')] },
-      { name: 'claude-sonnet-5-5', where: 'plan max', provider: true, tags: ['harness only'], standing: 'dropped', out: ['Dropped', 'Pace'],
-        checks: [k('Plan held', OK, 'omp, claude-code'), k('Pace', NO, 'ahead by 14 pts'), k('Surplus', NO, 'no Surplus')] }
-    ] },
-  { name: 'default', summary: '4 members · 26 requests in 7 days', next: ['inkling', 'dev', 'it holds the card, so nothing switches'], strategy: 'none',
-    sent: 'omp · default, claude-code · opus',
-    members: [
-      { name: 'claude-opus-5-5', where: 'plan max', provider: true, tags: ['harness only'], standing: 'dropped', out: ['Dropped', 'Pace'],
-        checks: [k('Plan held', OK, 'omp, claude-code'), k('Pace', NO, 'ahead by 14 pts')] },
-      { name: 'gpt-5-codex', where: 'plan codex', provider: true, tags: ['harness only'], standing: 'kept', out: ['Kept', 'for Harnesses that hold codex'],
-        checks: [k('Plan held', OK, 'codex'), k('Pace', OK, 'behind by 23 pts')] },
-      { name: 'inkling', where: 'on dev', tags: ['chat', 'vision', '256k'], standing: 'winner', out: ['Answers', 'holds the card'],
-        checks: [k('Served', OK, 'dev'), k('Fits', OK, 'dev'), k('Vision', IN, 'takes images'), k('Context', IN, '256k'), k('Loaded', PF, 'holds the card')] },
-      { name: 'atlas', where: 'on dev', tags: ['chat', '128k'], standing: 'dropped', out: ['Dropped', 'Fits'],
-        checks: [k('Served', OK, 'dev'), k('Fits', NO, 'needs 84 GiB RAM; dev has 64'), k('Context', IN, '128k'), k('Loaded', IN, 'not loaded')] }
-    ] },
-  { name: 'small', summary: '3 members · 25 requests in 7 days', next: ['coder-3d', 'dev', 'it is loaded beside inkling (Group pair), and a loaded member goes before the list order'], strategy: 'none',
-    sent: 'omp · smol, omp · task, claude-code · haiku',
-    members: [
-      { name: 'glimmer', where: 'on dev-peer', tags: ['chat', '131k'], standing: 'standby', out: ['Standby', 'a card holder here goes first'],
-        checks: [k('Served', OK, 'dev-peer'), k('Host', OK, 'up'), k('Fits', UN, 'dev-peer decides'), k('Context', IN, '131k'), k('Loaded', IN, 'not loaded here')] },
-      { name: 'claude-haiku-4-5', where: 'plan max', provider: true, tags: ['harness only'], standing: 'dropped', out: ['Dropped', 'Pace'],
-        checks: [k('Plan held', OK, 'omp, claude-code'), k('Pace', NO, 'ahead by 14 pts')] },
-      { name: 'coder-3d', where: 'on dev', tags: ['chat', '128k'], standing: 'winner', out: ['Answers', 'loaded in Group pair'],
-        checks: [k('Served', OK, 'dev'), k('Fits', OK, 'dev'), k('Context', IN, '128k'), k('Group', PF, 'pair, with inkling'), k('Loaded', PF, 'holds the card')] }
-    ] }
-];
-
-/* Tester: auto, a long coding step from omp (the reply of POST /pools/explain, as the diagram draws it). */
-const RESULT = {
-  req: { harness: 'omp', role: 'plan', tokens: '158k tokens', a: 'prompt 150k + reply 8k', b: 'tools · no images · effort high', cls: 'tool-long' },
-  members: [
-    { name: 'inkling', where: 'on dev', tags: ['chat', 'vision', '256k'], standing: 'winner', out: ['Answers', 'already loaded'],
-      checks: [k('Served', OK, 'dev'), k('Step', IN, 'tool-long, shadow'), k('Vision', IN, 'not needed'), k('Context', OK, '158k of 256k'), k('Fits', OK, 'dev'), k('Loaded', PF, 'holds the card')] },
-    { name: 'glimmer', where: 'on dev-peer', tags: ['chat', '131k'], standing: 'dropped', out: ['Dropped', 'Context'],
-      checks: [k('Served', OK, 'dev-peer'), k('Host', OK, 'answered 0.4 s ago'), k('Step', IN, 'tool-long, shadow'), k('Vision', IN, 'not needed'), k('Context', NO, '158k over 131k'), k('Fits', UN, 'dev-peer decides'), k('Loaded', IN, 'not loaded')] },
-    { name: 'claude-sonnet-5-5', where: 'plan max', provider: true, tags: ['harness only'], standing: 'dropped', out: ['Dropped', 'Pace'],
-      checks: [k('Plan held', OK, 'omp'), k('Pace', NO, 'ahead by 14 pts'), k('Surplus', NO, 'no Surplus'), k('Endpoint', IN, 'never called by it')] }
-  ]
-};
-const RECENT = [
-  ['01:52', 'omp · plan', 'inkling', 'first that fits', '148k'],
-  ['01:48', 'claude-code · sonnet', 'inkling', 'already loaded', '34k'],
-  ['01:46', 'omp · task', 'glimmer', 'already loaded', '6k']
-];
-
-/* Editor: auto with glimmer moved to the top and coder-3d added. */
-const EDIT_MEMBERS = [
-  { name: 'glimmer', where: 'on dev-peer', tags: ['chat', '131k'], lifted: true, checks: [k('Served', OK, 'dev-peer'), k('Host', OK, 'up'), k('Fits', UN, 'dev-peer decides'), k('Loaded', IN, 'not loaded')] },
-  { name: 'inkling', where: 'on dev', tags: ['chat', 'vision', '256k'], checks: [k('Served', OK, 'dev'), k('Fits', OK, 'dev'), k('Loaded', PF, 'holds the card')] },
-  { name: 'coder-3d', where: 'on dev', tags: ['chat', '128k'], added: true, checks: [k('Served', OK, 'dev'), k('Fits', OK, 'dev'), k('Group', PF, 'pair, with inkling'), k('Loaded', PF, 'holds the card')] },
-  { name: 'claude-sonnet-5-5', where: 'plan max', provider: true, tags: ['harness only'], checks: [k('Plan held', OK, 'omp, claude-code'), k('Pace', NO, 'ahead by 14 pts'), k('Surplus', NO, 'no Surplus')] }
-];
-
-/* ---------- shell ---------- */
-const VRAM = { used: '23.5', total: '32.0', vesta: 21.4, other: 2.1, free: 8.5 };
-function railHTML() {
-  const v = VRAM, tot = parseFloat(v.total);
-  const bar = `<div class="bar" role="img" aria-label="vesta ${v.vesta} GiB, other ${v.other} GiB, free ${v.free} GiB of ${v.total}"><span class="b-vesta" style="flex-basis:${v.vesta / tot * 100}%"></span><span class="b-other" style="flex-basis:${v.other / tot * 100}%"></span><span class="b-free" style="flex:1"></span></div>`;
-  const dep = (id, st, note) => `<div class="dep"><div class="dep-row">${sw(id)}<div class="od-field od-fill"><span class="dep-name">${id}</span>${st === 'ready' ? lamp('ok', 'Ready') : lamp('idle', 'Stopped')}${note ? `<span class="hostline">${note}</span>` : ''}</div><button type="button" class="btn">${st === 'ready' ? 'Stop' : 'Start'}</button></div></div>`;
-  return `
-  <div class="rail-head">
-    <div class="od-row brand"><span class="wordmark">vesta</span><span class="live"><i></i>Live · 0 s</span></div>
-    <p class="hostline"><b>dev</b> · RTX 5090 32 GB</p>
-    <div class="seg" role="group" aria-label="Theme">${['auto', 'dark', 'light'].map(t => `<button type="button" class="seg-b" data-act="theme" data-v="${t}" aria-pressed="${t === themePref}">${t}</button>`).join('')}</div>
-  </div>
-  <div class="rail-sum"><span class="lbl">VRAM now · dev</span><span class="fig">${v.used}<small>/ ${v.total} GiB</small></span>${bar}</div>
-  <div class="rail-body">
-    <section class="rail-sec gauge"><span class="lbl">VRAM now</span><span class="fig">${v.used}<small>/ ${v.total} GiB</small></span>${bar}
-      <div class="gauge-legend"><span><i class="k" style="background:var(--accent-fill)"></i>vesta ${v.vesta} GiB</span><span><i class="k" style="background:var(--m-other)"></i>other ${v.other} GiB</span><span><i class="k" style="border:1px solid var(--line-3)"></i>free ${v.free} GiB</span></div>
-      <p class="src-line"><span class="src dot"></span>Measured by Vesta · 0 s ago</p></section>
-    <section class="rail-sec deps"><h2 class="lbl">Deployments</h2>${dep('atlas', 'stopped')}${dep('coder-3d', 'ready', 'Group pair')}${dep('inkling', 'ready', 'Group pair')}</section>
-    <div class="cta-wrap"><button type="button" class="btn btn-cta">Free the GPU</button><p class="note">Stops both models of Group pair.</p></div>
-  </div>`;
-}
-function topHTML() {
-  return `
-  <div class="switcher"><button type="button" class="hostbtn" aria-haspopup="menu" aria-expanded="false"><span class="dotlamp"></span><span class="hn">dev</span><span class="pill">DEV</span><span class="sub">This Host</span>${icon('chev')}</button></div>
-  <div class="tabs nav-tabs" role="group" aria-label="View">${['Telemetry', 'Models', 'Pools', 'Roles'].map(t => `<button type="button" class="tab" aria-pressed="${t === 'Pools'}">${t}</button>`).join('')}</div>`;
-}
-
-/* ---------- the diagram: generated from checks; it names no Strategy itself ---------- */
-const GL = { pass: 'check', fail: 'x', prefer: 'dot', info: 'dash', unknown: 'q' };
-const VW = { pass: 'passes', fail: 'fails', prefer: 'goes first', info: 'does not decide', unknown: 'not known here' };
-function chk(c, after) {
-  const g = c.v === 'prefer' ? '<svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor"/></svg>' : icon(GL[c.v]);
-  return `<span class="chk ${c.v}${after ? ' after' : ''}" title="${esc(c.why)}"><span class="g">${g}</span><span class="sr">${VW[c.v]}:</span>${esc(c.label)}${c.short ? `<span class="v">${esc(c.short)}</span>` : ''}</span>`;
-}
-function chain(checks) {
-  const first = checks.findIndex(c => c.v === NO);
-  return `<div class="chain">${checks.map((c, i) => chk(c, first >= 0 && i > first)).join('')}</div>`;
-}
-const tagHTML = t => `<span class="tag">${esc(t)}</span>`;
-function who(m, extra) {
-  const dot = m.provider ? '<span class="src ring" role="img" aria-label="Plan"></span>' : sw(m.name);
-  return `<div class="who"><span class="nm">${dot}${esc(m.name)}${extra || ''}</span><span class="at">${esc(m.where)}</span><span class="tags">${m.tags.map(tagHTML).join('')}</span></div>`;
-}
-function outcome(m) {
-  return `<div class="outcome"><span class="o"><i></i>${esc(m.out[0])}</span><span class="w">${esc(m.out[1])}</span></div>`;
-}
-function mrow(m, i) {
-  return `<li class="mrow ${m.standing}" style="list-style:none"><span class="rank">${i + 1}</span>${who(m)}${chain(m.checks)}${outcome(m)}</li>`;
-}
-function flow(members, reqHTML, mode) {
-  return `<div class="flow${mode ? ' ' + mode : ''}"><div class="req-col">${reqHTML}</div><ol class="members" style="margin:0;padding:0" aria-label="Members in order">${members.map(mrow).join('')}</ol></div>`;
-}
-const legendFlow = `<div class="legend-flow" aria-label="How to read a member">
-  <span><span class="chk pass"><span class="g">${icon('check')}</span>Served</span>kept</span>
-  <span><span class="chk fail"><span class="g">${icon('x')}</span>Pace</span>drops it; the checks after it are not reached</span>
-  <span><span class="chk prefer"><span class="g"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor"/></svg></span>Loaded</span>goes first</span>
-  <span><span class="chk info"><span class="g">${icon('dash')}</span>Context</span>what it can take; decides only for a request that needs more</span>
-  <span><span class="chk unknown"><span class="g">${icon('q')}</span>Fits</span>checked by the Host that serves it</span></div>`;
-
-/* ---------- screens ---------- */
-function poolSection(p) {
-  const req = `<div class="req any"><span class="lbl">Request in</span><b>${esc(p.name)}</b><p>any request</p><p>no images, short</p></div>`;
-  return `<section class="pool" aria-labelledby="p-${p.name}">
-    <div class="pool-head">
-      <div class="od-stack"><h2 class="pool-name" id="p-${p.name}">${esc(p.name)}</h2></div>
-      <span class="meta">${esc(p.summary)} · strategy ${esc(p.strategy)}</span>
-    </div>
-    <p class="pool-next">Next request goes to <b>${esc(p.next[0])} on ${esc(p.next[1])}</b>: ${esc(p.next[2])}.</p>
-    ${flow(p.members, req)}
-    <div class="pool-foot"><button type="button" class="linkbtn">Test a request</button><button type="button" class="linkbtn">Edit ${esc(p.name)}</button><span class="sent">Sent by: <b>${esc(p.sent)}</b></span></div>
-  </section>`;
-}
-function overview() {
-  return `<section class="view" aria-labelledby="h-view">
-    <div class="view-head">
-      <div class="od-stack"><p class="lbl">dev · this host · across the Fleet</p><h1 class="h-view" id="h-view">Pools</h1>
-        <p class="prose">Each Pool as a flow: a request in, its members in order, what each check says, and who answers. Drawn from <code class="cmd">vesta/pools.json</code> and what the Hosts hold now.</p></div>
-      <div class="view-actions"><button type="button" class="btn">${icon('play')}Test a request</button><button type="button" class="btn">${icon('edit')}Edit pools</button></div>
-    </div>
-    ${POOLS.map(poolSection).join('')}
-    ${legendFlow}
-  </section>`;
-}
-
-function editRows() {
-  const rows = EDIT_MEMBERS.map((m, i) => {
-    const lifted = m.lifted ? ' lifted' : '';
-    const added = m.added ? ' added' : '';
-    return `${i === 1 ? '<li class="drop-line" aria-hidden="true" style="list-style:none"></li>' : ''}<li class="mrow${lifted}${added}" style="list-style:none">
-      <span class="grip" aria-hidden="true">${icon('grip')}</span>
-      ${who(m, m.added ? '<span class="badge-new">New</span>' : '')}
-      ${chain(m.checks)}
-      <span class="row-acts"><button type="button" class="btn-icon" aria-label="Move ${esc(m.name)} up">${icon('up')}</button><button type="button" class="btn-icon" aria-label="Move ${esc(m.name)} down">${icon('down')}</button><button type="button" class="btn-icon" aria-label="Remove ${esc(m.name)}">${icon('x')}</button></span></li>`;
-  }).join('');
-  return rows;
-}
-function picker() {
-  const p = (nm, ds, off, why) => `<button type="button" class="pick${off ? ' off' : ''}" ${off ? 'aria-disabled="true"' : ''}><span class="od-field"><span class="nm">${nm}</span><span class="ds">${ds}</span></span>${off ? `<span class="meta">${why}</span>` : `<span class="linkbtn">Add</span>`}</button>`;
-  return `<div class="picker" role="listbox" aria-label="Add a member">
-    <div class="tabs" role="group" aria-label="Kind"><button type="button" class="tab" aria-pressed="true">Aliases</button><button type="button" class="tab" aria-pressed="false">Provider models</button></div>
-    ${p('atlas', 'dev · chat · 128k', 0)}${p('flux-dev', 'dev · image', 1, 'this Pool serves chat')}${p('caveling', 'dev-peer · chat · 64k', 0)}
-  </div>`;
-}
-function sidePanel(o) {
-  o = o || {};
-  const diff = o.localDiff ? '' : `<div class="side-sec"><span class="lbl">Change to vesta/pools.json</span>
-    <div class="diff" role="group" aria-label="Diff"><div>"auto": {</div><div class="del">"members": [</div><div class="del">  "inkling", "glimmer",</div><div class="add">"members": [</div><div class="add">  "glimmer", "inkling", "coder-3d",</div><div class="add">  {"plan": "max", "model": "claude-sonnet-5-5"}],</div><div class="add">"strategies": ["step?"]</div><div>}</div></div></div>`;
-  return `<aside class="side" aria-label="Pool settings and save">
-    <div class="side-sec"><span class="lbl">Strategy · step</span>
-      <div class="seg3" role="group" aria-label="Step Strategy"><button type="button" aria-pressed="false">Off</button><button type="button" aria-pressed="true">Shadow</button><button type="button" aria-pressed="false">On</button></div>
-      <p class="note">Shadow classifies each request and records what it would drop; it drops nothing.</p>
-      <div class="two"><div class="field"><span class="lbl">No evidence</span><div class="seg3" style="grid-template-columns:1fr 1fr" role="group" aria-label="Members without evidence"><button type="button" aria-pressed="true">Keep</button><button type="button" aria-pressed="false">Drop</button></div></div>
-      <div class="field"><label class="lbl" for="mv">Min verdicts</label><div class="input"><input id="mv" value="5" inputmode="numeric"></div></div></div>
-      <div class="toggle"><span>Spend the Plan reserve</span><span class="sw-ui" role="switch" aria-checked="false" aria-label="Spend the Plan reserve"></span></div></div>
-    ${o.localDiff || ''}
-    ${diff}
-    <div class="side-sec"><span class="lbl">Check</span>
-      ${o.bad ? `<div class="badline" role="alert">${icon('alert')}<span><b>Cannot save.</b> Pool "auto" mixes chat models (inkling, glimmer) with image models (flux-dev).</span></div>` : `<p class="okline">${icon('check')}<span><code class="cmd">vesta cookbook check</code> finds no new problem with this Pool.</span></p>`}
-      <p class="okline">${icon('eye')}<span>Preview with this order: the next request still goes to <b>inkling on dev</b> (it holds the card).</span></p></div>
-    <div class="side-sec"><span class="lbl">After saving</span>
-      <div class="rollout">
-        <div><span class="dotlamp" style="margin-top:6px"></span><span><b>dev</b> commits and pushes the Cookbook, then loads it at once.</span></div>
-        <div><span class="dotlamp" style="margin-top:6px"></span><span><b>dev-peer</b> pulls within about a minute (<code>pull_cookbook</code> is on).</span></div>
-        <div><span class="dotlamp down" style="margin-top:6px"></span><span><b>dev-down</b> does not answer. It takes the change when it is back and pulls.</span></div>
-      </div></div>
-    <div class="side-sec savebar"><button type="button" class="btn btn-primary btn-cta" ${o.blocked ? 'disabled' : ''}>Save to the Cookbook</button><button type="button" class="btn btn-quiet">Discard changes</button></div>
-  </aside>`;
-}
-function editor(o) {
-  o = o || {};
-  const local = o.blocked ? `<div class="banner" role="alert">${icon('alert')}<div><strong>vesta/pools.json has changes in the Cookbook on dev that are not committed.</strong>
-      <p>Saving would commit them with yours. This is what is waiting:</p>
-      <div class="diff" style="margin-top:10px"><div>"small": [</div><div class="del">"glimmer", "coder-3d"</div><div class="add">"coder-3d", "glimmer"</div><div>]</div></div>
-      <div class="view-actions" style="margin-top:12px"><button type="button" class="btn">Include them in this commit</button><button type="button" class="btn btn-quiet">Cancel, I will look in the Cookbook</button></div></div></div>` : '';
-  return `<section class="view" aria-labelledby="h-view">
-    <div class="view-head"><div class="od-stack"><p class="lbl">dev · editing the Cookbook on this Host</p><h1 class="h-view" id="h-view">Edit <span style="font-family:var(--font-mono)">auto</span></h1></div></div>
-    <div class="mode-bar"><div><strong>Editing. Nothing is saved yet.</strong> <span>The diagram shows the order you are making; Test a request tries it before you save.</span></div><button type="button" class="btn btn-quiet">${icon('play')}Test this order</button></div>
-    ${local}
-    <div class="editor"><div class="edit-flow">
-      <div class="flow"><ol class="members" style="margin:0;padding:0" aria-label="Members in order; drag, or use Move up and Move down">${editRows()}</ol></div>
-      <div style="margin-top:12px">${o.picker === false ? '' : '<button type="button" class="add-row">' + icon('plus') + 'Add a member</button>'}</div>
-      <div style="margin-top:12px;max-width:560px">${o.picker === false ? '' : picker()}</div>
-      </div>
-      ${sidePanel(o)}
-    </div></section>`;
-}
-
-function tester() {
-  const preset = (t, on) => `<button type="button" class="preset" aria-pressed="${on}">${t}</button>`;
-  const field = (lbl, inner) => `<div class="field"><span class="lbl">${lbl}</span>${inner}</div>`;
-  const sel = v => `<div class="input"><select>${v.map(o => `<option${o[1] ? ' selected' : ''}>${o[0]}</option>`).join('')}</select><span class="unit">${icon('chev')}</span></div>`;
-  const form = `<form class="form" aria-label="Request to try">
-    ${field('Presets', `<div class="presets">${preset('Short chat', 0)}${preset('Long-context coding step', 1)}${preset('Image request', 0)}${preset('omp · plan', 0)}${preset('Claude Code · sonnet', 0)}</div>`)}
-    ${field('Pool or model', sel([['auto', 1], ['default'], ['small']]))}
-    <div class="field"><span class="lbl"><span>Prompt</span><span class="mono" style="color:var(--ink)">150,000 tokens</span></span>
-      <div class="slider"><i><b style="width:58%"></b></i><u style="left:58%"></u></div>
-      <div class="ticks"><span style="left:0">1k</span><span style="left:25%">8k</span><span style="left:50%">64k</span><span style="left:75%">256k</span><span style="left:100%">1M</span></div></div>
-    <div class="two">${field('Reply budget', '<div class="input"><input value="8192" inputmode="numeric" aria-label="Reply budget"><span class="unit">tokens</span></div>')}${field('Images', '<div class="input"><input value="0" inputmode="numeric" aria-label="Images"></div>')}</div>
-    <div class="toggle"><span>Offers tools</span><span class="sw-ui on" role="switch" aria-checked="true" aria-label="Offers tools"></span></div>
-    <div class="two">${field('Harness', sel([['omp', 1], ['claude-code'], ['codex'], ['a script']]))}${field('Role', sel([['plan', 1], ['smol'], ['task'], ['none']]))}</div>
-    ${field('Reasoning effort', sel([['high', 1], ['medium'], ['low']]))}
-    <p class="note">The endpoint estimates a prompt from its characters, high. Here you give the tokens. Effort is accepted, and no rule reads it yet.</p>
-    <div class="toggle"><span>Ask the peers again now</span><span class="sw-ui" role="switch" aria-checked="false" aria-label="Ask the peers again now"></span></div>
-    <button type="button" class="btn btn-primary btn-cta">${icon('play')}Explain</button>
-    ${field('Or start from a recent request', `<div class="recent-pick">${RECENT.map((r, i) => `<button type="button" aria-pressed="${i === 0}"><span>${r[0]}</span><span>${esc(r[1])} → ${esc(r[2])}</span><span>${r[4]}</span></button>`).join('')}</div>`)}
-  </form>`;
-  const req = `<div class="req"><span class="lbl">Request in</span><b>${esc(RESULT.req.harness)} · ${esc(RESULT.req.role)}</b><p>${esc(RESULT.req.tokens)}</p><p>${esc(RESULT.req.a)}</p><p>${esc(RESULT.req.b)}</p></div>`;
-  const result = `<div class="result">
-    <div class="result-head"><span class="lbl">Would go to · a dry run on dev, now</span>
-      <h2 class="verdict"><em>inkling</em> on dev, already loaded</h2>
-      <p class="because">It holds dev's card and takes 158k tokens of its 256k, so nothing switches. glimmer is out for context; claude-sonnet-5-5 is a Provider model the endpoint never calls, and omp would skip it too (Pace).</p>
-      <div class="needs"><span class="tag">class tool-long</span><span class="tag">no images</span><span class="tag">tools</span><span class="tag">effort high: no rule reads it</span></div></div>
-    ${flow(RESULT.members, req, 'stack')}
-    <ol class="why-list" aria-label="Why">
-      <li><span><b>Step</b> classes the request tool-long (it offers tools and needs over 100k). The Pool is in shadow, so nothing is dropped for it.</span></li>
-      <li><span><b>Context</b> drops glimmer: 158k tokens against 131k. No image, so Vision decides nothing.</span></li>
-      <li><span><b>Loaded</b> puts inkling first: it holds dev's card. dev-peer was asked 0.4 s ago and holds nothing of this Pool.</span></li>
-      <li><span><b>omp · plan</b> is told <b>vesta/inkling</b>: claude-sonnet-5-5 is skipped because plan max is ahead of Pace by 14 points.</span></li></ol>
-    <div class="sec-head" style="margin-top:28px"><div class="od-stack"><h3 class="h-sub">Now, and what happened</h3><p class="note">Request of 01:52, omp · plan, 148k tokens. Its Pool state then is only what its reason says.</p></div></div>
-    <div class="compare" role="group" aria-label="What happened and what would happen now">
-      <div><span class="lbl">Happened · 01:52</span><span class="big">inkling on dev</span><span class="rs">first that fits: the card held none of the members, so inkling loaded (14 s)</span></div>
-      <div><span class="lbl">Would go now</span><span class="big">inkling on dev</span><span class="rs">already loaded: it holds the card</span></div>
-      <div class="foot"><span class="same">Same member</span><span>The reason differs because the card has changed hands since: nothing held it then, inkling does now. The choice was the same.</span></div></div>
-    <p class="dry">${icon('info')}<span>A dry run. Nothing was started, loaded or recorded, and no card was reserved. dev-peer state: read 0.4 s ago, answered.</span></p>
-  </div>`;
-  return `<section class="view" aria-labelledby="h-view">
-    <div class="view-head"><div class="od-stack"><p class="lbl">dev · this host · across the Fleet</p><h1 class="h-view" id="h-view">Try a request</h1>
-      <p class="prose">Say what a request is like. Vesta shows where the Pool would send it now, and why.</p></div>
-      <div class="view-actions"><button type="button" class="btn btn-quiet">Back to Pools</button></div></div>
-    <div class="tester">${form}${result}</div></section>`;
-}
-
-const SCREENS = { overview, edit: () => editor(), tester, conflict: () => editor({ blocked: true, picker: false }) };
-function render(id) {
-  $('#rail').innerHTML = railHTML();
-  $('#topbar').innerHTML = topHTML();
-  $('#main').innerHTML = (SCREENS[id] || overview)();
-  document.title = 'vesta · pools · ' + id;
-}
-document.addEventListener('click', e => { const b = e.target.closest('[data-act="theme"]'); if (b) { themePref = b.dataset.v; applyTheme(); } });
-applyTheme(); drawTopo(); render(Q.get('screen') || 'overview');
+(()=>{'use strict';
+const $=s=>document.querySelector(s), q=new URLSearchParams(location.search), screen=q.get('screen')||'default';
+const base=()=>[{id:'inkling',host:'dev',kind:'chat',vision:true,context:256,loaded:true,down:false,game:false,group:true},{id:'glimmer',host:'dev-peer',kind:'chat',vision:false,context:131,loaded:false,down:false,game:false,group:false},{id:'claude-sonnet-5-5',host:'plan max',kind:'provider',vision:true,context:200,loaded:false,down:false,over:true,group:false}];
+let saved={auto:base(),default:base().slice(0,2),small:[base()[1]]};
+try{const p=JSON.parse(localStorage.getItem('vesta-pools-demo-v1'));if(p&&Array.isArray(p.auto)&&p.auto.every(m=>['inkling','glimmer','claude-sonnet-5-5','coder-3d'].includes(m.id)))saved=p}catch(e){}
+const clone=x=>JSON.parse(JSON.stringify(x));
+let pool='auto',members=clone(saved.auto),editing=screen==='edit',lifted=editing?'glimmer':null,replay=null,preset='Short chat',state={tokens:8,tools:false,images:false,harness:'endpoint',role:'chat',effort:'medium'},step='On',savedStep='On',dragId=null;
+// URL fixtures are deterministic, independent of previously saved local demo edits.
+if(['default','whatif','edit','replay'].includes(screen)){members=base();saved.auto=base()}
+if(screen==='whatif')members[0].game=true;
+if(editing){members=[members[1],members[0],members[2],{id:'flux-dev',kind:'image',host:'dev',context:0,loaded:false,down:false,game:false,group:false}];}
+const presets={ 'Short chat':{tokens:8,tools:false,images:false,harness:'endpoint',role:'chat',effort:'medium'},'Long-context coding step':{tokens:158,tools:true,images:false,harness:'omp',role:'code',effort:'high'},'Image request':{tokens:12,tools:false,images:true,harness:'endpoint',role:'chat',effort:'low'},'omp - plan':{tokens:148,tools:true,images:false,harness:'omp',role:'plan',effort:'high'},'Claude Code - sonnet':{tokens:32,tools:true,images:false,harness:'claude',role:'sonnet',effort:'high'}};
+const records=[{time:'01:52',client:'omp plan',tokens:148,to:'inkling',why:'first that fits, loaded in 14 s',scenario:'omp - plan'},{time:'01:49',client:'Endpoint',tokens:8,to:'inkling',why:'already loaded on dev',scenario:'Short chat'},{time:'01:44',client:'Claude Code',tokens:32,to:'glimmer',why:'forwarded; a game held dev’s card',scenario:'Claude Code - sonnet'}];
+if(screen==='replay'){replay=0;preset='omp - plan';state={...presets[preset]}}
+const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function theme(t){document.documentElement.dataset.theme=t;document.querySelectorAll('[data-theme-choice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.themeChoice===t)))}theme(q.get('theme')==='light'?'light':'dark');
+for(let i=0;i<24;i++){let p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('class','lv'+(i%4===0?' ix':''));p.setAttribute('d',`M ${180+i*30} -50 C ${1100-i*22} ${150+i*9}, ${350+i*20} ${450+i*15}, ${1000+i*22} ${650+i*22} S ${700+i*30} 1000, ${1500+i*20} 1200`);$('#contours').append(p)}
+function checks(m){let c=[];const add=(name,type,detail)=>c.push({name,type,detail});
+add('Served',m.kind==='image'?'fail':'pass',m.kind==='image'?'image Alias in a chat Pool':'chat');
+add('Host',m.down?'fail':'pass',m.down?m.host+' down':m.host);
+add('Step',step==='Off'?'info':'pass',step==='Off'?'Off':step==='Shadow'?'Shadow, observe only':'On');
+add('Vision',state.images&&!m.vision?'fail':state.images?'pass':'info',state.images&&!m.vision?'images unsupported':state.images?'supported':'not requested');
+add('Context',m.kind!=='image'&&state.tokens>m.context?'fail':'pass',state.tokens>m.context?`${state.tokens}k over ${m.context}k`:`${state.tokens}k / ${m.context}k`);
+if(m.kind==='provider'){add('Plan held','pass','max');add('Pace',m.over?'fail':'pass',m.over?'ahead by 14 pts':'within pace');add('Surplus','info','none');add('Harness',state.harness==='endpoint'?'fail':'info',state.harness==='endpoint'?'harness only':state.harness==='claude'?'Claude Code':'omp');}
+else{add('Fits',m.game?'fail':'pass',m.game?`a game holds ${m.host}'s card`:m.host==='dev-peer'?'decided by dev-peer':'card available');add('Group',m.group?'prefer':'info',m.group?'partner loaded':'no loaded partner');add('Loaded',m.loaded?'prefer':'info',m.loaded?'already loaded':'not loaded');}
+return c;}
+let result;
+function resolve(){const rows=members.map(m=>({m,c:checks(m)}));const survivors=rows.filter(r=>r.m.kind==='chat'&&!r.c.some(c=>c.type==='fail'));const winner=survivors.find(r=>r.m.host==='dev'&&r.m.loaded)||survivors.find(r=>r.m.host!=='dev'&&r.m.loaded)||survivors.find(r=>r.m.host==='dev')||survivors[0];return{rows,winner,invalid:members.some(m=>m.kind==='image')}}
+function reason(r){if(!r)return'No eligible member';return r.m.host!=='dev'?'forwarded to dev-peer'+(r.m.loaded?', already Ready':', loads there'):r.m.loaded?'already loaded on this Host':'first that fits, loads on dev'}
+function toggle(m,key,label){return `<label><input type="checkbox" data-member="${m.id}" data-key="${key}" ${m[key]?'checked':''}>${label}</label>`}
+function render(){result=resolve();$('#edit').textContent=editing?'Editing '+pool:'Edit '+pool;$('#edit').disabled=editing;$('#graphTitle').textContent='Resolution · '+pool;$('#editStrategy').hidden=!editing;$('#savebar').hidden=!editing;$('#validation').hidden=!editing;$('#requestSize').textContent=state.tokens+'k tokens';$('#requestMeta').textContent=(state.harness==='endpoint'?'Endpoint':state.harness==='claude'?'Claude Code':'omp')+' · '+state.role+' · '+state.effort;$('#answerName').textContent=result.winner?result.winner.m.id:'No answer';$('#answerReason').textContent=reason(result.winner);$('#answer').style.borderColor=result.winner?'var(--accent)':'var(--bad)';
+$('#members').innerHTML=result.rows.map((r,i)=>{const m=r.m,won=result.winner===r,fail=r.c.find(c=>c.type==='fail'),provider=m.kind==='provider';let edge=fail?`× ${fail.name} ${fail.detail}`:provider?'i Harness only · no endpoint route':won?'↑ '+reason(r):'Standby · eligible';return `${editing&&lifted===m.id?'<div class="dropmarker">Drop before '+escape(m.id)+' · position '+(i+1)+'</div>':''}<article class="member ${won?'winner':''} ${m.kind==='image'?'invalid':''} ${lifted===m.id?'lifted':''}" data-id="${m.id}" ${editing?'draggable="true"':''}><div class="edge-chip">${escape(edge)}</div><div class="member-head"><div><div class="lbl">${i+1} · ${provider?'Provider · Plan max':'Alias'}</div><h2>${escape(m.id)}</h2><span class="meta">${escape(m.host)} · ${provider?'harness only':m.kind+' · '+m.context+'k'+(m.vision?' · vision':'')}${m.id==='inkling'?' · Group pair':''}</span></div>${editing?`<div class="node-tools"><button class="btn-icon" data-move="${m.id}" aria-label="Move ${m.id} earlier" title="Drag or click to move earlier">↕</button><button class="btn-icon" data-remove="${m.id}" aria-label="Remove ${m.id}">×</button></div>`:`<span class="${won?'winnerword':'status-note'}">${won?'Answering':m.kind==='image'?'Invalid':fail?'Dropped':provider?'Plan checks':'Standby'}</span>`}</div><div class="checks">${r.c.map(c=>`<span class="chip ${c.type}" title="${escape(c.detail)}">${({pass:'✓',fail:'×',prefer:'↑',info:'i',unknown:'?'})[c.type]} ${c.name}${['Pace','Surplus','Plan held'].includes(c.name)?' '+escape(c.detail):''}</span>`).join('')}</div>${m.kind==='image'?'<p class="note" style="color:var(--bad-text);margin-top:8px">Invalid member · image model in a chat Pool</p>':`<div class="toggles">${provider?toggle(m,'over','Over pace (plan)'):toggle(m,'loaded',m.loaded?'Loaded':'Not loaded')}${toggle(m,'down','Host down')}${!provider?toggle(m,'game','Game holds the card')+toggle(m,'group','Group partner loaded'):''}</div>`}</article>`}).join('')+(editing?'<button class="add" id="add">+ Add a member</button>':'');
+$('#validation').className='validation'+(result.invalid?' bad':'');$('#validation').textContent=result.invalid?`pool "${pool}" mixes chat models (inkling, glimmer) with image models (flux-dev)`:members.length?'✓ vesta cookbook check finds no new problem':'Pool must contain at least one member';$('#save').disabled=result.invalid||members.length===0;$('#diff').textContent='vesta/pools.json · '+pool+': ['+members.map(m=>m.id).join(', ')+'] · step '+step;
+$('#history').innerHTML=records.map((r,i)=>`<button class="request ${replay===i?'selected':''}" data-replay="${i}" aria-label="Replay ${r.time} ${r.client}"><span class="mono">${r.time}</span><span>${r.client}</span><span class="mono">${r.tokens}k</span><span>→ ${r.to}</span><span>${r.why}</span></button>`).join('');$('#compare').hidden=replay===null;if(replay!==null){const r=records[replay];$('#compare').innerHTML=`<div><div class="lbl">Then · ${r.time}</div><p>${r.client} · ${r.tokens}k → <b>${r.to}</b></p><p>${r.why}</p></div><div><div class="lbl">Now · current Pool</div><p>${state.tokens}k → <b>${result.winner?result.winner.m.id:'No answer'}</b></p><p>${reason(result.winner)}</p></div><p class="explain">${replay===0?'The card changed hands: inkling needed to load then; the current snapshot has inkling loaded in Group pair.':replay===2?'A game held dev’s card then. The current dry run uses the card ownership and checks shown above.':'This replay uses today’s checks and card ownership; the recorded outcome stays unchanged.'}</p>`}
+$('#dry').textContent='Dry run on dev, 0.2 s ago, nothing started';requestAnimationFrame(draw);}
+function draw(){const area=$('#circuit').getBoundingClientRect(),svg=$('#wires');svg.setAttribute('viewBox',`0 0 ${area.width} ${area.height}`);const point=(el,side)=>{const r=el.getBoundingClientRect();return{x:r.left-area.left+(side==='right'?r.width:side==='mid'?r.width/2:0),y:r.top-area.top+r.height/2}};const mobile=matchMedia('(max-width:760px)').matches,req=point($('#request'),mobile?'left':'right'),ans=point($('#answer'),'left');let paths=[];const path=(d,cls)=>paths.push(`<path class="wire ${cls}" d="${d}"/>`);result.rows.forEach(r=>{const el=document.querySelector('[data-id="'+r.m.id+'"]');if(!el)return;const p=point(el,'left'),out=point(el,'right'),win=r===result.winner,failed=r.c.some(c=>c.type==='fail')||r.m.kind==='provider';if(mobile){path(`M ${req.x} ${req.y} H 8 V ${p.y} H ${p.x}`,win?'lit':failed?'drop':'');if(win)path(`M ${p.x} ${p.y} H 8 V ${ans.y} H ${ans.x}`,'lit')}else{const bend=req.x+18;path(`M ${req.x} ${req.y} H ${bend} V ${p.y} H ${p.x}`,win?'lit':failed?'drop':'');if(win)path(`M ${out.x} ${out.y} H ${ans.x-18} V ${ans.y} H ${ans.x}`,'lit')}});svg.innerHTML=paths.join('')}
+function sync(){['tokens','tools','images','harness','role','effort'].forEach(k=>{const e=$('#'+k);if(e.type==='checkbox')e.checked=state[k];else e.value=state[k]});$('#tokensOut').textContent=state.tokens+'k tokens';$('#presets').innerHTML=Object.keys(presets).map(n=>`<button class="btn" data-preset="${n}" aria-pressed="${preset===n}">${n}</button>`).join('')}
+function applyPreset(name){preset=name;state={...presets[name]};sync();render()}
+function openPicker(){const options=[{id:'inkling',text:'chat · vision · 256k · dev'},{id:'glimmer',text:'chat · 131k · dev-peer'},{id:'coder-3d',text:'chat · 128k · dev · Group pair'},{id:'flux-dev',text:'Unavailable: image Alias cannot join a chat Pool',disabled:true},{id:'claude-sonnet-5-5',text:'Provider through Plan max · harness only'}];$('#choices').innerHTML=options.map(o=>`<button class="btn pick" data-add="${o.id}" ${o.disabled||members.some(m=>m.id===o.id)?'disabled':''}><b>${o.id}</b><small>${o.text}${members.some(m=>m.id===o.id)?' · already a member':''}</small></button>`).join('');$('#picker').showModal()}
+document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;if(t.dataset.themeChoice)theme(t.dataset.themeChoice);if(t.dataset.nav){$('#navnote').hidden=t.dataset.nav==='Pools';$('#navnote').textContent=t.dataset.nav+' is outside this Pool demo. The Pool graph remains available below.'}if(t.dataset.preset){replay=null;applyPreset(t.dataset.preset)}if(t.dataset.remove){members=members.filter(m=>m.id!==t.dataset.remove);lifted=null;render()}if(t.dataset.move){const i=members.findIndex(m=>m.id===t.dataset.move);if(i>0)[members[i-1],members[i]]=[members[i],members[i-1]];lifted=null;render();document.querySelector('[data-move="'+t.dataset.move+'"]')?.focus()}if(t.dataset.replay!==undefined){replay=Number(t.dataset.replay);applyPreset(records[replay].scenario)}if(t.id==='add')openPicker();if(t.dataset.add){const m=base().find(m=>m.id===t.dataset.add)||{id:'coder-3d',host:'dev',kind:'chat',context:128,vision:false,loaded:true,down:false,game:false,group:true};members.push(clone(m));$('#picker').close();render();$('#add')?.focus()}if(t.id==='closePicker'){$('#picker').close();$('#add')?.focus()}});
+$('#edit').onclick=()=>{editing=true;saved[pool]=clone(members);savedStep=step;render()};$('#discard').onclick=()=>{members=clone(saved[pool]);step=savedStep;$('#strategy').value=step;editing=false;lifted=null;render()};$('#save').onclick=()=>{if(result.invalid||!members.length)return;saved[pool]=clone(members);savedStep=step;let stored=false;try{localStorage.setItem('vesta-pools-demo-v1',JSON.stringify(saved));stored=true}catch(e){}editing=false;lifted=null;render();$('#saveStatus').textContent=stored?'Saved to the demo Cookbook in this browser. No Host was changed.':'Saved to the demo Cookbook for this session. Browser storage is unavailable.'};$('#strategy').onchange=e=>{step=e.target.value;render()};$('#pool').onchange=e=>{pool=e.target.value;members=clone(saved[pool]);editing=false;lifted=null;replay=null;$('#saveStatus').textContent='';render()};
+['tokens','tools','images','harness','role','effort'].forEach(k=>$('#'+k).addEventListener('input',e=>{state[k]=e.target.type==='checkbox'?e.target.checked:k==='tokens'?Number(e.target.value):e.target.value;preset='';$('#tokensOut').textContent=state.tokens+'k tokens';document.querySelectorAll('[data-preset]').forEach(b=>b.setAttribute('aria-pressed','false'));render()}));
+$('#members').addEventListener('change',e=>{if(!e.target.dataset.member)return;const m=members.find(m=>m.id===e.target.dataset.member);m[e.target.dataset.key]=e.target.checked;const id=m.id,key=e.target.dataset.key;render();document.querySelector(`[data-member="${id}"][data-key="${key}"]`)?.focus()});
+$('#members').addEventListener('dragstart',e=>{const n=e.target.closest('[data-id]');if(!editing||!n)return;dragId=n.dataset.id;e.dataTransfer.setData('text/plain',dragId);e.dataTransfer.effectAllowed='move';n.classList.add('lifted')});$('#members').addEventListener('dragover',e=>{if(editing)e.preventDefault()});$('#members').addEventListener('drop',e=>{e.preventDefault();const n=e.target.closest('[data-id]');if(!n||!dragId||n.dataset.id===dragId)return;const m=members.find(m=>m.id===dragId);members=members.filter(m=>m.id!==dragId);members.splice(members.findIndex(m=>m.id===n.dataset.id),0,m);dragId=null;lifted=null;render()});$('#members').addEventListener('dragend',()=>{dragId=null;lifted=null;render()});
+function sheet(open){$('#scenario').classList.toggle('open',open);$('#column').classList.toggle('sheet-open',open);$('#sheet').setAttribute('aria-expanded',String(open));$('#sheet span').textContent='Scenario · '+(open?'collapse controls':'expand controls')}
+$('#sheet').onclick=()=>sheet(!$('#scenario').classList.contains('open'));$('#railToggle').onclick=()=>{const open=$('#rail').classList.toggle('open');$('#railToggle').setAttribute('aria-expanded',String(open));requestAnimationFrame(draw)};sheet(screen==='whatif');window.addEventListener('resize',draw);if(window.ResizeObserver)new ResizeObserver(draw).observe($('#circuit'));sync();render();
 })();
-</script>
-</body>
-</html>
+</script></body></html>

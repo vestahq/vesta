@@ -4,90 +4,53 @@ Design only: nothing here changes Go, UI or Cookbook code. The decision is [ADR 
 (proposed). The owner wants a screen that makes Pools easy to understand and edit: see each Pool as a flow, and try
 different kinds of requests to see where each would go and why.
 
-Four parts, each useful alone and in this order: a dry-run route (`POST /pools/explain`), a generated flow diagram with
-a request tester, then editing. Words are CONTEXT.md's (Pool, Alias, Strategy, Role, Plan, Surplus, Step, Group).
+Three steps, each useful alone and in this order: a dry-run route (`POST /pools/explain`), one generated graph screen per Pool
+with scenario controls and replay of recent requests, then editing in place on that graph. Words are CONTEXT.md's (Pool, Alias, Strategy, Role, Plan, Surplus, Step, Group).
 
 Mockups use demo Hosts only: `dev` (this Host), `dev-peer`, `dev-down`. Figures are illustrative.
 
 ## Mockups
 
-Direction B (Basalt), 1440 and 390 px wide, dark and light, as [../ui-redesign](../ui-redesign/README.md). Every screen
-exists as `SCREEN-{desktop,phone}-{dark,light}.png` in this folder. The source is `src/b.html` (`?screen=overview|edit|tester|conflict&theme=dark|light`),
-written on the tokens and shell of `../ui-redesign/src/b.html`; `node docs/design/pool-editor/export.mjs` regenerates the PNGs.
+One screen, one Pool at a time, in direction B (Basalt), 1440 and 390 px wide, dark and light. The owner asked for a single, more
+graphical screen that does everything, in place of an overview, an edit mode and a tester: the Pool is drawn exactly as it resolves
+and the controls to try each situation are on the same screen. The source is OpenDesign's: `src/b.html` (project `vesta-pool-editor`,
+brief `src/briefs/pool-screen.md`, tokens and shell from `ref/b.html` of the UI redesign, as [../ui-redesign](../ui-redesign/README.md) was made).
+It renders one state by `?screen=default|whatif|edit|replay&theme=dark|light`; `node docs/design/pool-editor/export.mjs` writes
+`STATE-{desktop,phone}-{dark,light}.png` here. On the phone the PNG is the viewport, so the bottom sheet shows where it sits.
 
-| Screen | Desktop | Phone |
+| State | Desktop | Phone |
 |---|---|---|
-| Pools overview, a flow per Pool | ![overview](overview-desktop-dark.png) | [dark](overview-phone-dark.png), [light](overview-phone-light.png) |
-| A Pool in edit mode | ![edit](edit-desktop-light.png) | [dark](edit-phone-dark.png), [light](edit-phone-light.png) |
-| Tester, a result on the diagram | ![tester](tester-desktop-dark.png) | [dark](tester-phone-dark.png), [light](tester-phone-light.png) |
-| Edit blocked by uncommitted changes | ![conflict](conflict-desktop-dark.png) | [dark](conflict-phone-dark.png), [light](conflict-phone-light.png) |
+| `default`: short chat, inkling lit | ![default](default-desktop-dark.png) | [dark](default-phone-dark.png), [light](default-phone-light.png) |
+| `whatif`: a game holds dev's card, the winner changes to glimmer | ![whatif](whatif-desktop-dark.png) | [dark](whatif-phone-dark.png), [light](whatif-phone-light.png) |
+| `edit`: an invalid change, flux-dev added | ![edit](edit-desktop-light.png) | [dark](edit-phone-dark.png), [light](edit-phone-light.png) |
+| `replay`: the 01:52 request, then against now | ![replay](replay-desktop-dark.png) | [dark](replay-phone-dark.png), [light](replay-phone-light.png) |
 
-Other themes: change `dark` to `light` and back in a file name.
+Other themes: change `dark` and `light` in a file name.
 
-### 1. Pools overview (`overview-*`)
+### The screen
 
-The Pools tab keeps its place (between Models and Roles) and its header. Each Pool, in place of the member list with
-check lines, is a flow read left to right:
+- **The graph.** A request node on the left, the Pool's members in order as nodes, an answer node on the right, joined by
+  connectors. The path the request takes is lit (accent, thick); a dropped branch is grey and dashed, and the check that dropped it
+  is a chip on its edge ("x Fits: a game holds dev's card", "x Context 148k over 131k"). Each member node carries its chain of
+  check chips (pass, fail, goes first, info, unknown; always a glyph and a word) and its Group. A Provider member shows its
+  Plan checks and the words "harness only": the endpoint never answers with it.
+- **The scenario bar** above the graph: presets (Short chat, Long-context coding step, Image request, omp plan, Claude Code
+  sonnet), prompt size, tools, images, Harness, Role, effort. On a phone it is a bottom sheet: collapsed it shows the presets,
+  open it shows every control. A note says it is a dry run and nothing is started.
+- **What-if toggles on each member node**: Loaded or Not loaded, Host down, Over pace (a Plan), Game holds the card, Group partner
+  loaded. Any control re-runs the dry run and re-draws the lit path. A toggle changes only the state the dry run reads, never the Host.
+- **Editing in place.** Edit auto turns the nodes into handles: drag a member to reorder (a lifted node and a drop marker),
+  remove one, Add a member (a picker of Aliases that fit and Provider models through Plans; one that cannot join is disabled with
+  its reason), and the step Strategy (Off, Shadow, On). The lit path follows the unsaved Pool, because the dry run takes the Pool as
+  edited. Save and Discard are in a bar; validation is on the graph: an invalid change (an image model in a chat Pool) turns
+  that node red with the check's own sentence and disables Save; a valid one shows `vesta cookbook check` clean and a one-line diff.
+- **Recent requests** strip under the graph. Clicking one replays it: its shape fills the scenario, the graph lights the path it
+  would take now, and *Then vs now* says what happened (01:52, omp plan, 148k, inkling, first that fits, loaded in 14 s) against what
+  happens now (inkling, already loaded) and why the reason differs. The recorded request holds no image flag and not what held the
+  card then (open decision 4).
 
-- **Request in**, a dashed node on the overview (any request) and a solid one in the tester (this request).
-- **Members, in order**, each a row: rank, the Alias with its Host (or the Plan of a Provider member), its tags (chat,
-  vision, context), a **chain of checks**, and the outcome (`Answers`, `Standby`, `Kept`, `Dropped` and the check that did it).
-- **Checks** are chips, green or red with a word and a glyph (never colour alone), one per Strategy that has a say:
-  kept, dropped (the checks after the first drop are dimmed: not reached), goes first (the accent: `Loaded`, `Group`),
-  does not decide (`Context 256k`: what the member can take, which decides only for a request that needs more), or not
-  known here (`Fits` on a peer: checked by the Host that serves it).
-- The **winner** has the accent border, the accent line from the request, and `Answers`. The line above the flow says
-  in a sentence where the next request goes and why, as today.
+Keyboard and touch: reorder and remove have buttons as well as drag; targets are 44 px; colour never stands alone.
 
-With no request, the request-dependent checks (Vision, Context, Step) show what each member can take instead of a verdict.
-The `small` Pool shows why the list order is not the whole rule: glimmer is first, but coder-3d holds the card (loaded
-beside inkling in Group `pair`) so it answers; glimmer is `Standby`.
-
-Actions: **Test a request** (page-level, and per Pool, prefilled with that Pool) and **Edit** (per Pool, and **Edit pools**).
-On a peer Host's view both stay, but Edit is hidden with a note (open decision 1).
-
-### 2. A Pool in edit mode (`edit-*`)
-
-One Pool at a time. The mode bar says nothing is saved; the same rows get a drag handle, Move up, Move down and Remove
-(44 px targets; the buttons are the keyboard way to reorder), a lifted row while dragging and a drop line, and a `New`
-badge with a dashed border on an added member. **Add a member** opens a picker of Aliases that can join (the same
-Capability as the Pool: `flux-dev` is listed but disabled, "this Pool serves chat") and a second tab of Provider models
-through Plans. The side panel, top to bottom:
-
-- **Strategy · step**: Off, Shadow (`step?`), On (`step`); with it `unknown` (Keep or Drop the members without evidence),
-  `min_verdicts`, and the Plan reserve switch. These are the fields of `pools.json` today, nothing more.
-- **Change to vesta/pools.json**: the diff of what will be written.
-- **Check**: `vesta cookbook check` run on the Catalog with this change, and a preview line from the dry run: with this
-  order the next request still goes to inkling. A problem blocks Save and is shown in red with the check's own sentence.
-- **After saving**: what happens on each Host (see Fleet, below).
-- **Save to the Cookbook**, **Discard changes**.
-
-The rows keep their checks live: moving glimmer above inkling changes nothing about the next request (the card holder
-goes first), and the preview says so; the diagram does not pretend the order alone decides.
-
-### 3. Tester (`tester-*`)
-
-A page, `#view=pools&pool=auto&try=1`, linked from each Pool. On the left the request: presets (Short chat; Long-context
-coding step; Image request; omp · plan; Claude Code · sonnet), the Pool, prompt tokens (a slider on a log scale and
-a field), reply budget, images, tools, Harness, Role, reasoning effort, and "Ask the peers again now". **Explain** runs
-it; the form also reruns it on a change after a short pause. On the right the result:
-
-- the sentence (`inkling on dev, already loaded`) and why in one paragraph, with the shape the request was taken to be
-  (class `tool-long`, no images, tools);
-- the same diagram, the request node filled in, every member's chain judged for this request;
-- a numbered **Why**, generated from the checks that decided (Step, Context, Loaded, the Role's Choice);
-- **Now, and what happened**: pick one of the Pool's recent requests (list on the left) and its shape fills the form; the
-  result is set beside what happened. Same member and different reason is shown as such, with a sentence: here
-  nothing held the card at 01:52 (reason `first`) and inkling holds it now (`ready`).
-
-The footer states it is a dry run: nothing started, loaded or recorded. On a phone the form comes first and the result
-under it; the diagram's rows become cards of two lines.
-
-### 4. Edit blocked (`conflict-*`)
-
-The amber banner of the case that must not be hidden: `vesta/pools.json` has changes in the Cookbook that are not committed.
-It shows them, and Save stays disabled until the owner picks **Include them in this commit** or leaves. Other conflicts
-are below.
 
 ## The dry run: `POST /pools/explain`
 
@@ -127,6 +90,9 @@ interface of what `decide` reads: `Loaded`, `Active`).
 - `pool`: a Pool as edited and not saved (`members`, `strategies`, `min_verdicts`, `unknown`, `reserve`). Explain then
   decides over a Catalog with that entry replaced, so the editor previews before it saves.
 - `fleet`: read the peers (default true). `fresh`: skip the peers' cached `GET /ps` (5 s) and `GET /status` (10 s).
+- `what_if`: state to read instead of the Host's, for the scenario's toggles: per member `loaded`, `host_down`; `plan_over_pace`; `card_taken`
+  (a game or another app holds the card); the Group partner `loaded`. The decision reads a state view the request overrides; it
+  changes nothing on the Host.
 - `scope: "local"`: only a peer may send it; see Fleet.
 
 ### Reply
@@ -288,9 +254,9 @@ express is not drawn, and nothing in the editor invites drawing one.
 - Creating, renaming or deleting a Pool; editing Plans, Roles, Groups or Aliases; moving a Pool between Cookbook and Registry.
 - Editing from a peer's view, or one save that writes several Hosts' Cookbooks.
 - Forecasting: explain says what a request does now, not what the load will do over a day.
-- Recording content: the tester takes a shape, never words.
+- Recording content: the scenario takes a shape, never words.
 - Changing the rules themselves (the order of preference, the Fit estimate, the step classes).
-- Starting a model from the tester ("try it for real"); Models has Start for that.
+- Starting a model from the scenario bar ("try it for real"); Models has Start for that.
 
 ## Open decisions for the owner
 
@@ -307,34 +273,35 @@ express is not drawn, and nothing in the editor invites drawing one.
    (one column each, nullable, no backfill), plus the request id, tokens, effort and class on `GET /pools`'s recent list. Without
    them "what happened" cannot restore an image request and can only guess what held the card from the reason. Nothing
    in them is content.
-5. **Show reasoning effort in the tester?** Recommended: show it, labelled "no rule reads it yet", since Dialects use it and the owner
+5. **Show reasoning effort in the scenario bar?** Recommended: show it, labelled "no rule reads it yet", since Dialects use it and the owner
    named it. The alternative is to hide the field until a rule reads it, which keeps the form honest but makes the owner ask where it went.
 
 ## Estimate
 
-One engineer, working days with tests and docs; each step ships on its own.
+One engineer, working days with tests and docs; each step ships on its own. The single graph screen needs the what-if state in
+the dry run and a graph component, so steps 1 and 2 grow against the earlier three-view design.
 
 | Step | Work | Days |
 |---|---|---|
-| 1. Explain route | Split the decision and add the recorder (2); route, types, allowlist, peer scope (2); `vesta pools explain`, CLI and API reference, guide (1); recorded request fields (1) | 6 (5 to 7) |
-| 2. Diagram and tester | Flow from a reply, a pure function with node tests (2); Pools view integration (1); tester, presets and form (2.5); now against what happened (1); dev server, `check.mjs`, recaptured screenshots, docs (1.5) | 8 (7 to 9) |
-| 3. Editing | Edit core, splice, check gate, conflicts, reload, `/pools/order` on it (3.5); candidates, `cookbook` block, `cookbook_head` (1.5); editor UI, rollout strip, conflict states (4); tests, dev server, docs (1) | 10 (8 to 12) |
+| 1. Explain route | Split the decision and add the recorder (2); route, types, allowlist, peer scope (2); `what_if` state override and `pool` override (1.5); `vesta pools explain`, CLI and API reference, guide (1); recorded request fields (1) | 7.5 (6 to 9) |
+| 2. Graph, scenario bar, replay | Graph component: nodes, connectors, lit path, edge labels, vertical phone layout, node tests (4); scenario bar, presets, what-if toggles, live re-run, phone bottom sheet (3); recent strip and Then vs now (1.5); dev server, `check.mjs`, recaptured screenshots, docs (1.5) | 10 (8 to 12) |
+| 3. Editing in place | Edit core, splice, check gate, conflicts, reload, `/pools/order` on it (3.5); candidates, `cookbook` block, `cookbook_head` (1.5); drag, add, remove, Strategy, validation on the graph, save bar, rollout strip (5); tests, dev server, docs (1) | 11 (9 to 13) |
 
-About 24 days (20 to 28). Step 1 alone gives `vesta pools explain` for the owner and for agents.
+About 28 days (23 to 34). Step 1 alone gives `vesta pools explain` for the owner and for agents.
 
 ## Proposed cards
 
 Not created; one issue each, in order, with the days above.
 
-1. **Split the Pool decision from serving.** `decide` with an optional recorder, no behaviour change; table test that `resolve` gives
-   the same candidates. (2)
-2. **`POST /pools/explain`.** Types, route, browser and peer allowlist, peer `scope: "local"`, the never-start test and the same-answer
-   test. After 1. (2)
+1. **Split the Pool decision from serving.** `decide` with an optional recorder, no behaviour change; table test that `resolve` gives the same candidates. (2)
+2. **`POST /pools/explain`.** Types, route, browser and peer allowlist, peer `scope: "local"`, `pool` and `what_if` overrides, the never-start test and the same-answer test. After 1. (3.5)
 3. **`vesta pools explain` and its docs.** Flags for each field, text and `--json`, `cli.md`, `control-api.md`, `guides/pools.md`. After 2. (1)
 4. **Record the shape of a Pool request.** `images` and `held` columns, `GET /pools` recent list gains id, tokens, effort, class. (1)
-5. **Generated flow diagram in the Pools view.** The overview of the mockups from `GET /pools` and explain; node tests; phone layout. After 2. (3)
-6. **Request tester.** Presets, fields, result on the diagram, Why list, now against what happened. After 2, 4, 5. (3.5)
-7. **`POST /pools/edit`.** Splice, `cookbook check` gate, `base` and uncommitted-work conflicts, commit, reload; `/pools/order` on the same code. (3.5)
-8. **Candidates and rollout state.** `GET /pools/candidates`, the `cookbook` block of `GET /pools`, `cookbook_head` in `GET /metrics`. After 7. (1.5)
-9. **Pool editor UI.** Edit mode, picker, Strategy panel, diff, save, rollout strip, conflict states. After 5, 7, 8. (4)
-10. **Docs and screenshots for the editor and tester.** `web-ui.md`, `pools.md`, recaptured `shots`. Last. (1)
+5. **Pool graph.** Nodes, connectors, lit path and edge labels from an explain reply, phone layout, node tests. After 2. (4)
+6. **Scenario bar and what-if.** Presets, fields, per-member toggles, live re-run, bottom sheet. After 5. (3)
+7. **Recent strip and Then vs now.** After 4, 5. (1.5)
+8. **`POST /pools/edit`.** Splice, `cookbook check` gate, `base` and uncommitted-work conflicts, commit, reload; `/pools/order` on the same code. (3.5)
+9. **Candidates and rollout state.** `GET /pools/candidates`, the `cookbook` block of `GET /pools`, `cookbook_head` in `GET /metrics`. After 8. (1.5)
+10. **Edit in place on the graph.** Drag, add, remove, Strategy, validation on nodes, save bar, rollout strip, conflict states. After 5, 8, 9. (5)
+11. **Docs and screenshots.** `web-ui.md`, `pools.md`, recaptured `shots`. Last. (1.5)
+

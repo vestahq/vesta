@@ -10,8 +10,8 @@ const pw = process.env.PW_CORE ?? `${homedir()}/.cache/vesta-uicheck/node_module
 const cd = `${homedir()}/.cache/ms-playwright`;
 const chrome = process.env.CHROME ?? readdirSync(cd).filter((d) => d.startsWith("chromium-")).sort().reverse().map((d) => `${cd}/${d}/chrome-linux64/chrome`)[0];
 const { chromium } = await import(pathToFileURL(pw).href);
-export const screens = ["overview", "edit", "tester", "conflict"];
-const sizes = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } };
+export const screens = ["default", "whatif", "edit", "replay"];
+const sizes = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 1500 } };
 const browser = await chromium.launch({ executablePath: chrome });
 for (const theme of ["dark", "light"]) for (const [sz, vp] of Object.entries(sizes)) {
   const ctx = await browser.newContext({ viewport: vp, colorScheme: theme });
@@ -21,7 +21,7 @@ for (const theme of ["dark", "light"]) for (const [sz, vp] of Object.entries(siz
   for (const s of screens) {
     await p.goto(pathToFileURL(path.join(here, "src", "b.html")).href + `?screen=${s}&theme=${theme}`);
     await p.waitForTimeout(250);
-    await p.screenshot({ path: path.join(here, `${s}-${sz}-${theme}.png`), fullPage: true });
+    await p.screenshot({ path: path.join(here, `${s}-${sz}-${theme}.png`), fullPage: sz === "desktop" });
   }
   if (errors.length) console.error(theme, sz, errors);
   await ctx.close();

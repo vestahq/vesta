@@ -10,7 +10,8 @@ and what each Strategy says of each member, but not where a request of another k
 request tester:
 
 - **A dry run is a route that calls the endpoint's own decision.** `POST /pools/explain` takes a made-up request (a
-  Pool or model name; prompt and reply tokens, images, tools, reasoning effort; the Client's Harness and Role) and returns,
+  Pool or model name; prompt and reply tokens, images, tools, reasoning effort; the Client's Harness and Role), optional what-if
+  state for the decision to read in place of the Host's, and optionally a Pool as edited and not saved and returns,
   member by member, every check with its verdict and why, the order the endpoint would try the members in, and the
   winner. The decision in `internal/endpoint/pool.go` (`resolve`, `choose`, `rank`, `order`) is split from what its
   callers do with it, so serving a request and explaining one run the same function; explain passes a recorder for the
@@ -18,9 +19,11 @@ request tester:
   Role, as `/v1/vesta/choose` does, and is never the endpoint's winner. The route never starts, stops or loads a
   Deployment, never asks Berth for the card, never writes a Request, Step or file, and never sends an inference request
   to an engine or a peer.
-- **The diagram is generated and the Pool model stays a list.** Each Pool is drawn left to right from `pools.json` and
-  the explain reply: the request, the members in order, a chain of checks per member (kept, dropped, goes first, not
-  decided here), the outcome. The drawing names no check: it draws whatever list of checks the reply carries. A rule the
+- **One screen per Pool, a generated graph, and the Pool model stays a list.** The owner asked for a single screen: the Pool is
+  drawn as nodes and connectors from `pools.json` and the explain reply (the request, the members in order, a chain of checks per
+  member, the answer), the path the request takes is lit and a dropped branch carries the check that dropped it. Scenario controls
+  (a request's shape, and what-if state per member: loaded, host down, over pace, card taken, Group partner) re-run the dry run
+  live, editing happens on the same graph against the Pool as edited, and a strip of recent requests replays one against now. The drawing names no check: it draws whatever list of checks the reply carries. A rule the
   endpoint cannot run is not drawable, because there is no free-form graph to draw it in. A new rule, such as "a request
   with images goes to X", enters in three steps in this order: a typed Strategy in the Cookbook's schema that `vesta
   cookbook check` validates; an implementation that emits Checks in the endpoint's decision (a filter that drops, or a
