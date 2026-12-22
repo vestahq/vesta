@@ -76,8 +76,9 @@ type Deps struct {
 	Room        func() fit.Report // what this Host says of its recipes: room verdict and install state; nil sends none
 	Control     http.Handler      // the control API, for peers' /v1/vesta/control/ calls; nil answers 404
 	// RecipeFit reports whether a recipe can start on this Host's card right now, for the Pool's member choice;
-	// nil means every recipe passes.
-	RecipeFit func(r cookbook.Recipe) bool
+	// nil means every recipe passes. why is the reason it cannot, or a note on one that can ("" for none): the text
+	// GET /pools shows as cannot_start.
+	RecipeFit func(r cookbook.Recipe) (ok bool, why string)
 	// CardState reports this Host's cards that fell off the bus and why none can be used ("" when they can), for
 	// /v1/vesta/hello; nil means no card problem is known.
 	CardState func() (lost []string, unusable string)

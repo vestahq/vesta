@@ -194,7 +194,7 @@ func TestNeedsOfCountsTextHighAndLeavesImagesOut(t *testing.T) {
 // the member choice, and the start path refuses the others with its own named cause.
 func TestPoolPrefersAMemberWhoseCardStillHolds(t *testing.T) {
 	h := poolHarness("")
-	h.srv.deps.RecipeFit = func(r cookbook.Recipe) bool { return r.ID != idBasalt }
+	h.srv.deps.RecipeFit = func(r cookbook.Recipe) (bool, string) { return r.ID != idBasalt, "" }
 	h.do("POST", "/v1/chat/completions", "Bearer key-omp", textChat)
 	if got := acquired(t, h); got != idCoder {
 		t.Fatalf("acquired %s, want %s", got, idCoder)
@@ -208,7 +208,7 @@ func TestPoolPrefersAMemberWhoseCardStillHolds(t *testing.T) {
 // with the card cause, and the Pool moves on.
 func TestPoolKeepsItsOrderWhenNothingFits(t *testing.T) {
 	h := poolHarness("")
-	h.srv.deps.RecipeFit = func(r cookbook.Recipe) bool { return false }
+	h.srv.deps.RecipeFit = func(r cookbook.Recipe) (bool, string) { return false, "" }
 	h.do("POST", "/v1/chat/completions", "Bearer key-omp", textChat)
 	if got := acquired(t, h); got != idCoder {
 		t.Fatalf("acquired %s, want %s", got, idCoder)
