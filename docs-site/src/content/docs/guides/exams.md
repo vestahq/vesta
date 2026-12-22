@@ -90,7 +90,8 @@ Plan's quota, so it needs `--confirm-quota` and stops, as an Audition does, when
 `vesta exam report --role ROLE --candidate MODEL --attempts FILE --grades FILE [--exam main] [--probe FILE]
 [--reference MODEL] [--harness VERSION] [--remote] [--save]` makes the Exam report from the files `exam attempt --json`,
 `exam grade --json` and `exam probe --json` wrote: per Harness mode the completion rate (a judge's partial counts half and
-is shown apart), tool-call accuracy, silent-stop rate, median wall time (also of the solved Attempts), turns and output
+is shown apart), `pass@1` (Attempts that solved fully), `pass^3` (the chance all three Attempts at an Exercise solve it, over the Exercises with three: consistency), the
+share of Attempts that changed a file that is neither a test nor one the reference changes (out of scope), tool-call accuracy and tool errors per Attempt, silent-stop rate, median wall time (also of the solved Attempts), turns and output
 tokens, and the cost per solved task, which counts every Attempt, failed ones included (infinite when nothing was solved).
 Two figures, never added: the quota/API-equivalent $ (a Provider model's recorded cost; 0 for a local one, whose quota saved
 is priced at `--reference` from the learned prices, as a lower bound) and, for a local model, the GPU-seconds its Deployment
