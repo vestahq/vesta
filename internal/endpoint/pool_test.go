@@ -181,7 +181,7 @@ func TestNeedsOfCountsTextHighAndLeavesImagesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := needsOf(body)
-	if !n.image {
+	if n.images != 1 {
 		t.Fatal("image not seen")
 	}
 	// 3000 characters of text at 3 a token, the role and type strings, and the 100-token reply; the image adds none.
@@ -212,5 +212,21 @@ func TestPoolKeepsItsOrderWhenNothingFits(t *testing.T) {
 	h.do("POST", "/v1/chat/completions", "Bearer key-omp", textChat)
 	if got := acquired(t, h); got != idCoder {
 		t.Fatalf("acquired %s, want %s", got, idCoder)
+	}
+}
+
+func TestPoolRequestRecordsImagesAndTheRecipeThatHeldTheCard(t *testing.T) {
+	h := poolHarness(idBasalt)
+	body := `{"model":"auto","max_tokens":64,"messages":[{"role":"user","content":[{"type":"text","text":"hi"},` +
+		`{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}},{"type":"image_url","image_url":{"url":"data:image/png;base64,BBBB"}}]}]}`
+	h.do("POST", "/v1/chat/completions", "Bearer key-omp", body)
+	q := h.rec.reqs[len(h.rec.reqs)-1]
+	if q.Images == nil || *q.Images != 2 || q.Held == nil || *q.Held != idBasalt {
+		t.Fatalf("recorded images %v held %v, want 2 and %s", q.Images, q.Held, idBasalt)
+	}
+	h.do("POST", "/v1/chat/completions", "Bearer key-omp", textChat)
+	q = h.rec.reqs[len(h.rec.reqs)-1]
+	if q.Images == nil || *q.Images != 0 {
+		t.Fatalf("a request without images recorded %v, want 0", q.Images)
 	}
 }
