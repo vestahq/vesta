@@ -130,6 +130,8 @@ var columns = []struct{ table, name, decl string }{
 	{"requests", "request_id", "TEXT NOT NULL DEFAULT ''"},
 	{"requests", "pool_class", "TEXT NOT NULL DEFAULT ''"},
 	{"requests", "pool_dropped", "TEXT NOT NULL DEFAULT ''"},
+	{"requests", "images", "INTEGER"},
+	{"requests", "held", "TEXT"},
 	{"requests", "shared", "INTEGER NOT NULL DEFAULT 0"},
 	{"samples", "holders", "INTEGER NOT NULL DEFAULT 0"},
 	{"steps", "session", "TEXT NOT NULL DEFAULT ''"},
@@ -247,11 +249,11 @@ func (s *Store) AddEvent(e Event) error {
 func (s *Store) AddRequest(r Request) error {
 	return s.insert("request", `INSERT INTO requests (at, host, deployment, recipe, client, api, status, outcome,
 		prompt_tokens, cached_tokens, output_tokens, ttft_ms, duration_ms, prefill_tps, decode_tps,
-		draft_offered, draft_accepted, effort, pool, pool_reason, pool_why, request_id, pool_class, pool_dropped, shared)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		draft_offered, draft_accepted, effort, pool, pool_reason, pool_why, request_id, pool_class, pool_dropped, shared, images, held)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.At.UnixMilli(), r.Host, r.Deployment, r.Recipe, r.Client, r.API, r.Status, r.Outcome,
 		r.PromptTokens, r.CachedTokens, r.OutputTokens, r.TTFTMS, r.DurationMS, r.PrefillTPS, r.DecodeTPS,
-		r.DraftOffered, r.DraftAccepted, r.Effort, r.Pool, r.PoolReason, r.PoolWhy, r.RequestID, r.PoolClass, r.PoolDropped, r.Shared)
+		r.DraftOffered, r.DraftAccepted, r.Effort, r.Pool, r.PoolReason, r.PoolWhy, r.RequestID, r.PoolClass, r.PoolDropped, r.Shared, r.Images, r.Held)
 }
 
 // AddStep records one Step a Harness reported.

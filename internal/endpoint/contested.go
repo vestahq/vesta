@@ -92,7 +92,7 @@ func (s *Server) contestedFallbacks(ctx context.Context, local cookbook.Offer, n
 				continue
 			}
 			o, err := cat.Offer(r.ID, p.Cards)
-			if err != nil || (n.image && !o.Launch.Vision) || (o.Launch.Ctx != 0 && o.Launch.Ctx < n.tokens) {
+			if err != nil || (n.images > 0 && !o.Launch.Vision) || (o.Launch.Ctx != 0 && o.Launch.Ctx < n.tokens) {
 				continue
 			}
 			// The peer resolves what it is sent: an alias when the recipe has one, else its ID.

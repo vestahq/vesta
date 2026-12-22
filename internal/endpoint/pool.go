@@ -57,15 +57,22 @@ type candidate struct {
 
 // needs is what a request asks of the model that answers it, read from its body.
 type needs struct {
-	image  bool // it carries an image
+	images int  // how many image parts it carries
 	tools  bool // it offers tools
 	tokens int  // its prompt and reply budget, estimated high
+}
+
+// poolSeen is what the Pool saw when it decided, for the request's record: the images the request carried and the
+// recipe that held this Host's card ("" when none did).
+type poolSeen struct {
+	images int
+	held   string
 }
 
 // resolve returns where model's request goes, best first, and the Pool it named ("" for an Alias or recipe). A Pool
 // resolves on the Fleet's members (ADR 0012), except for a peer's request, which resolves on this Host alone and is
 // never forwarded again; anything else goes to the Host fleet.Route picks.
-func (s *Server) resolve(ctx context.Context, client clients.Client, model string, rb *reqBody) ([]candidate, string, *roles.StepDecision, error) {
+func (s *Server) resolve(ctx context.Context, client clients.Client, model string, rb *reqBody) ([]candidate, string, *roles.StepDecision, *poolSeen, error) {
 	cat := s.deps.Catalog.Current()
 	var peers []fleet.Peer
 	if client.Harness != "peer" {
@@ -73,24 +80,24 @@ func (s *Server) resolve(ctx context.Context, client clients.Client, model strin
 	}
 	members, isPool, err := fleet.PoolMembers(cat, s.deps.Host.Cards, peers, model)
 	if err != nil {
-		return nil, "", nil, err
+		return nil, "", nil, nil, err
 	}
 	if !isPool {
 		target, err := fleet.Route(cat, s.deps.Host.Cards, peers, model)
 		if err != nil {
-			return nil, "", nil, err
+			return nil, "", nil, nil, err
 		}
 		// An Alias pinned to a peer's lost card fails here with the cause, instead of the peer's engine failing
 		// after a wait. Only a Pool may fall back to another member.
 		if p := target.Peer; p != nil {
 			if err := s.peerCards(ctx, *p).err(); err != nil {
-				return nil, "", nil, fmt.Errorf("%q runs on %s: %w", model, p.Name, err)
+				return nil, "", nil, nil, fmt.Errorf("%q runs on %s: %w", model, p.Name, err)
 			}
 		}
-		return []candidate{{target: target}}, "", nil, nil
+		return []candidate{{target: target}}, "", nil, nil, nil
 	}
 	if len(members) == 0 {
-		return nil, "", nil, fmt.Errorf("%w %q: no member of the Pool runs on a Host of the Fleet", cookbook.ErrNoRecipe, model)
+		return nil, "", nil, nil, fmt.Errorf("%w %q: no member of the Pool runs on a Host of the Fleet", cookbook.ErrNoRecipe, model)
 	}
 	var step *roles.StepDecision
 	if on, _ := cat.Pools[model].Step(); on && client.Harness != "peer" {
@@ -106,10 +113,11 @@ func (s *Server) resolve(ctx context.Context, client clients.Client, model strin
 		}
 		return s.deps.RecipeFit(m.Offer.Recipe)
 	}
+	n := needsOf(rb.object())
 	cands, err := choose(model, members, active, fitFor, func(ps []fleet.Peer) map[string]map[string]bool {
 		return s.peerActive(ctx, ps)
-	}, func(ms []fleet.Target) ([]fleet.Target, error) { return s.dropDownPeers(ctx, ms) }, needsOf(rb.object()))
-	return cands, model, step, err
+	}, func(ms []fleet.Target) ([]fleet.Target, error) { return s.dropDownPeers(ctx, ms) }, n)
+	return cands, model, step, &poolSeen{images: n.images, held: active}, err
 }
 
 // choose orders the members of pool a request with needs n may go to (ADR 0012). Members without vision drop out of
@@ -149,7 +157,7 @@ func choose(pool string, members []fleet.Target, active string, fitFor func(flee
 func rank(pool string, members []fleet.Target, active string, fitFor func(fleet.Target) bool, peerActive func([]fleet.Peer) map[string]map[string]bool,
 	n needs) ([]candidate, error) {
 	seeing := members
-	if n.image {
+	if n.images > 0 {
 		seeing = slices.DeleteFunc(slices.Clone(members), func(m fleet.Target) bool { return !m.Offer.Launch.Vision })
 		if len(seeing) == 0 {
 			return nil, fmt.Errorf("pool %q: no member %w", pool, errNoVision)
@@ -413,7 +421,7 @@ var imageTypes = map[string]bool{"image_url": true, "image": true, "input_image"
 // replyKeys name the reply budget in the three APIs.
 var replyKeys = []string{"max_tokens", "max_completion_tokens", "max_output_tokens"}
 
-// needsOf reads a request body: whether any content part is an image, and its tokens estimated as the characters of
+// needsOf reads a request body: how many content parts are images, and its tokens estimated as the characters of
 // every string in it, image parts left out, over charsPerToken, plus its reply budget.
 func needsOf(body map[string]any) needs {
 	var n needs
@@ -429,7 +437,7 @@ func needsOf(body map[string]any) needs {
 			}
 		case map[string]any:
 			if t, _ := x["type"].(string); imageTypes[t] {
-				n.image = true
+				n.images++
 				return
 			}
 			for _, e := range x {

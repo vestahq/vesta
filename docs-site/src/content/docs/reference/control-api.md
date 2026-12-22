@@ -181,8 +181,12 @@ member's checks and a Pool's `roles` are computed from the Plans' states, across
 `roles` are the Roles (as `GET /roles` shows them) of the Harnesses that point at the Pool; `clients` are
 `{client, requests, last}` for who asked it over the window, the most active first; `recent` are its newest requests
 (ten at most, newest first, from every Host the report reached), each `{at, host, client, member, recipe, reason,
-why, outcome, status, api}` where `member` is the Pool member it resolved to (the recorded recipe when that left the
-Pool) and `reason` is `ready`, `first` or `context`.
+why, outcome, status, api, request_id, prompt_tokens, effort, class, images, held}` where `member` is the Pool member it
+resolved to (the recorded recipe when that left the Pool) and `reason` is `ready`, `first` or `context`. `request_id`
+is the id the reply carried (`X-Request-Id`), `prompt_tokens` what the engine counted, `effort` the level applied and
+`class` what the step Strategy took the request to ask (`""` without it). `images` is how many image parts the request
+carried and `held` the recipe that held this Host's card when the Pool decided (`""` for none); both are `null` for a
+request recorded before they were kept or served through a peer. None of it is content.
 
 `step` is present for a Pool with the step Strategy: `{mode, min_verdicts, unknown, classes, evidence}`, where `mode` is `on` or
 `shadow`, `evidence` is, per member and class, `fit`, `unfit` or `unknown`, and `classes` has, per class that saw a

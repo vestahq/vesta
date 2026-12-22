@@ -73,7 +73,7 @@ func (s *Server) proxyFor(api, want string, apply applyFunc) http.HandlerFunc {
 			writeErrorDetail(w, r, http.StatusBadRequest, "model is required", "", "model")
 			return
 		}
-		cands, pool, step, err := s.resolve(r.Context(), client, model, rb)
+		cands, pool, step, seen, err := s.resolve(r.Context(), client, model, rb)
 		if err != nil {
 			s.writeResolveError(w, r, err, client, model)
 			return
@@ -84,6 +84,9 @@ func (s *Server) proxyFor(api, want string, apply applyFunc) http.HandlerFunc {
 		}
 		label := clientLabel(client, r)
 		q := telemetry.Request{At: started, Host: s.deps.Host.Name, RequestID: requestIDFrom(r.Context()), Client: label, API: api, Pool: pool}
+		if seen != nil {
+			q.Images, q.Held = &seen.images, &seen.held
+		}
 		if step != nil {
 			q.PoolClass, q.PoolDropped = string(step.Class), stepDropped(step)
 		}
