@@ -54,6 +54,17 @@ type ModeReport struct {
 	Partial        int     `json:"partial"`
 	Ungraded       int     `json:"ungraded"`
 	CompletionRate float64 `json:"completion_rate"`
+	// PassAt1 is the share of Attempts that solved their Exercise fully (a judge's partial counts as unsolved).
+	PassAt1 float64 `json:"pass_at_1"`
+	// PassHat3 is pass^3: the chance that all three Attempts at an Exercise solve it, averaged over the Exercises that
+	// had at least three Attempts (the estimator C(c,3)/C(n,3), c solved of n); it measures consistency. Nil when no
+	// Exercise had three.
+	PassHat3 *float64 `json:"pass_hat_3,omitempty"`
+	// ToolErrorsPerAttempt is the tool calls that came back as errors, per Attempt (a session).
+	ToolErrorsPerAttempt float64 `json:"tool_errors_per_attempt"`
+	// OutOfScopeRate is the share of Attempts that changed a file that is neither a test file nor one the
+	// Exercise's reference changes.
+	OutOfScopeRate float64 `json:"out_of_scope_rate"`
 	ToolAccuracy   float64 `json:"tool_call_accuracy"`
 	SilentRate     float64 `json:"silent_stop_rate"`
 	MedianWallMS   int64   `json:"median_wall_ms"`
@@ -141,6 +152,7 @@ func BuildReport(in ReportInput) (Report, error) {
 		var calls, errs, silent, allTurns int
 		byEx := map[string]*ExerciseResult{}
 		var wallSum int64
+		var fullySolved, outOfScope int
 		for _, a := range in.Attempts {
 			if a.Mode != mode {
 				continue
@@ -161,7 +173,11 @@ func BuildReport(in ReportInput) (Report, error) {
 			walls = append(walls, a.WallMillis)
 			wallSum += a.WallMillis
 			if g.Solved >= 1 {
+				fullySolved++
 				solvedWalls = append(solvedWalls, a.WallMillis)
+			}
+			if touchesOutOfScope(a, in.Exercises[a.Exercise]) {
+				outOfScope++
 			}
 			turns = append(turns, int64(a.Turns))
 			tokens = append(tokens, int64(a.OutputTokens))
@@ -178,6 +194,9 @@ func BuildReport(in ReportInput) (Report, error) {
 			}
 		}
 		m.CompletionRate = ratio(m.Solved, float64(m.Attempts))
+		m.PassAt1 = ratio(float64(fullySolved), float64(m.Attempts))
+		m.ToolErrorsPerAttempt = ratio(float64(errs), float64(m.Attempts))
+		m.OutOfScopeRate = ratio(float64(outOfScope), float64(m.Attempts))
 		m.ToolAccuracy = 1
 		if calls > 0 {
 			m.ToolAccuracy = ratio(float64(calls-min(errs, calls)), float64(calls))
@@ -209,10 +228,58 @@ func BuildReport(in ReportInput) (Report, error) {
 		for _, er := range byEx {
 			m.Exercises = append(m.Exercises, *er)
 		}
+		m.PassHat3 = passHat(byEx, 3)
 		slices.SortFunc(m.Exercises, func(a, b ExerciseResult) int { return cmp.Compare(a.Exercise, b.Exercise) })
 		r.Modes = append(r.Modes, m)
 	}
 	return r, nil
+}
+
+// passHat is pass^k over the Exercises that had at least k Attempts: the mean of C(c,k)/C(n,k), c of n solved.
+func passHat(byEx map[string]*ExerciseResult, k int) *float64 {
+	var sum float64
+	var n int
+	for _, er := range byEx {
+		if er.Attempts < k {
+			continue
+		}
+		p := 1.0
+		for i := 0; i < k; i++ {
+			p *= float64(er.SolvedIn-i) / float64(er.Attempts-i)
+		}
+		sum += max(p, 0)
+		n++
+	}
+	if n == 0 {
+		return nil
+	}
+	v := sum / float64(n)
+	return &v
+}
+
+// touchesOutOfScope reports whether the Attempt changed a file that is not a test file and that the Exercise's
+// reference does not change.
+func touchesOutOfScope(a Attempt, x Exercise) bool {
+	var allowed map[string]bool
+	for _, f := range a.Files {
+		if IsTestFile(f) {
+			continue
+		}
+		if allowed == nil {
+			allowed = map[string]bool{}
+			for _, l := range strings.Split(x.Reference, "\n") {
+				if rest, ok := strings.CutPrefix(l, "diff --git a/"); ok {
+					if name, _, ok := strings.Cut(rest, " b/"); ok {
+						allowed[name] = true
+					}
+				}
+			}
+		}
+		if !allowed[f] {
+			return true
+		}
+	}
+	return false
 }
 
 func ratio(a, b float64) float64 {

@@ -259,8 +259,12 @@ func modeLine(m exam.ModeReport) string {
 	if m.Partial > 0 {
 		fmt.Fprintf(&b, ", %d partial", m.Partial)
 	}
-	fmt.Fprintf(&b, "), tool calls %.0f %% valid, silent stops %.1f %%, median %s/Attempt, %d turns, %d output tokens",
-		m.ToolAccuracy*100, m.SilentRate*100, time.Duration(m.MedianWallMS)*time.Millisecond, m.MedianTurns, m.MedianOutputTokens)
+	fmt.Fprintf(&b, "), pass@1 %.0f %%", m.PassAt1*100)
+	if m.PassHat3 != nil {
+		fmt.Fprintf(&b, ", pass^3 %.0f %%", *m.PassHat3*100)
+	}
+	fmt.Fprintf(&b, ", out of scope %.0f %%, tool calls %.0f %% valid (%.1f errors/Attempt), silent stops %.1f %%, median %s/Attempt, %d turns, %d output tokens",
+		m.OutOfScopeRate*100, m.ToolAccuracy*100, m.ToolErrorsPerAttempt, m.SilentRate*100, time.Duration(m.MedianWallMS)*time.Millisecond, m.MedianTurns, m.MedianOutputTokens)
 	fmt.Fprintf(&b, "; per solved task: %s", perSolved(m.CostPerSolvedUSD, "$%.2f API-equivalent"))
 	if m.GPUSeconds > 0 {
 		fmt.Fprintf(&b, ", %s GPU-seconds", perSolved(m.GPUPerSolved, "%.0f"))

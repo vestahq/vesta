@@ -80,3 +80,42 @@ func TestReportValidateRefusesUnsafePath(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestBuildReportConsistencyAndScope(t *testing.T) {
+	att := func(ex string, n int, files ...string) Attempt {
+		return Attempt{Exercise: ex, Number: n, Mode: ModeStrict, ToolCalls: 4, ToolErrors: 2, Files: files}
+	}
+	ref := "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n"
+	var attempts []Attempt
+	var grades []Grade
+	// a: solved in 3 of 3; b: 2 of 3; c: 0 of 3 and touches a file the reference does not; d has only two Attempts.
+	solved := map[string]int{"a": 3, "b": 2, "c": 0}
+	for ex, c := range solved {
+		for n := 1; n <= 3; n++ {
+			files := []string{"src/a.ts", "src/a.test.ts"}
+			if ex == "c" && n == 1 {
+				files = append(files, "package.json")
+			}
+			attempts = append(attempts, att(ex, n, files...))
+			s := 0.0
+			if n <= c {
+				s = 1
+			}
+			grades = append(grades, Grade{Exercise: ex, Attempt: n, Mode: ModeStrict, Solved: s})
+		}
+	}
+	attempts = append(attempts, att("d", 1), att("d", 2))
+	r, err := BuildReport(ReportInput{Exam: Exam{Hash: "h"}, Candidate: "m",
+		Exercises: map[string]Exercise{"a": {Reference: ref}, "b": {Reference: ref}, "c": {Reference: ref}, "d": {Reference: ref}},
+		Attempts:  attempts, Grades: grades})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := r.Modes[0]
+	if m.PassHat3 == nil || *m.PassHat3 != 1.0/3 {
+		t.Fatalf("pass^3 is over the Exercises with three Attempts (1, 0, 0): %v", m.PassHat3)
+	}
+	if m.PassAt1 != 5.0/11 || m.ToolErrorsPerAttempt != 2 || m.OutOfScopeRate != 1.0/11 {
+		t.Fatalf("metrics: %+v", m)
+	}
+}
