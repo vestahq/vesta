@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -307,5 +308,23 @@ func TestOpenStreamsAndClassifies(t *testing.T) {
 	srv.Close()
 	if _, err := c.Open(context.Background(), p, key, Weights, nil); kindOf(t, err) != KindRefused || !c.Down("vicuna") {
 		t.Errorf("dead peer: %v, down %v", err, c.Down("vicuna"))
+	}
+}
+
+func TestPostJSONSendsTheBodyAndTheKeyAndDecodes(t *testing.T) {
+	var auth, method, ctype, body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		auth, method, ctype, body = r.Header.Get("Authorization"), r.Method, r.Header.Get("Content-Type"), string(b)
+		_, _ = w.Write([]byte(`{"host":"vicuna"}`))
+	}))
+	defer srv.Close()
+	var got HelloReply
+	p := fleet.Peer{Name: "vicuna", URL: srv.URL}
+	if err := New().PostJSON(context.Background(), p, key, "/x", map[string]int{"a": 1}, time.Second, &got); err != nil {
+		t.Fatal(err)
+	}
+	if auth != "Bearer tok" || method != http.MethodPost || ctype != "application/json" || body != `{"a":1}` || got.Host != "vicuna" {
+		t.Fatalf("auth %q method %q type %q body %q reply %+v", auth, method, ctype, body, got)
 	}
 }

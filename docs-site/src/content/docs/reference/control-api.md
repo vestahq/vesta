@@ -199,6 +199,65 @@ request, `{class, requests, rerouted, ok, errors, cancelled, rerouted_ok, rerout
 replying `{commit, push_error}`. `members` must be the Pool's own members, once each (400 otherwise); a Pool that file
 does not hold is a 404. It is what *Apply proposed order* in the Pools view calls.
 
+### `POST /pools/explain`
+
+The dry run of a request: where a request of a given shape would go now, member by member and check by check, and why. It
+starts, stops and loads nothing, never takes the card, writes no Request, Step, event or file, sends no inference to an
+engine or a peer and returns no key. Its only effects are on the read caches of the peers. A request the Pool would
+refuse is still a 200: `endpoint.error` holds what a real request would get. Only a malformed explain request is a 400.
+The web UI and peers may call it.
+
+```json
+{
+  "model": "auto",
+  "shape": {"prompt_tokens": 150000, "reply_tokens": 8192, "images": 0, "tools": true, "effort": "high"},
+  "client": {"harness": "omp", "role": "plan"},
+  "pool": null,
+  "what_if": {"card_taken": false, "members": {"inkling": {"loaded": true}}},
+  "fleet": true,
+  "fresh": false
+}
+```
+
+`model` is a Pool, or an Alias or recipe, which is then one candidate with its checks. `shape` holds the tokens the
+decision reads (a real request estimates them high from its characters) and whether the request has images and tools;
+`effort` is accepted and no rule reads it yet (the reply lists it in `unused`). `client` is a `harness` (`omp`,
+`claude-code`, `codex`...) or a `name` of a known Client, whose Harness is used; with a `role` the reply also has the
+Role's Choice, as `/v1/vesta/choose` gives it. `pool` is a Pool as edited and not saved (`members`, `strategies`,
+`min_verdicts`, `unknown`, `reserve`, as in `vesta/pools.json`): it replaces the Cookbook's entry for `model` for this call.
+
+`what_if` is state to read instead of the Host's, naming members of the Pool (`plan:model` for a Provider member):
+`card_taken` says something outside Vesta holds this Host's card, so no member that is not loaded fits it; per member
+`loaded` (holds its Host's card), `host_down`, `plan_over_pace` (a Provider member's Plan is ahead of Pace) and
+`group_partner_loaded` (the other members of its Group are loaded with it). A member it does not name keeps the real state.
+A name the Pool lacks is a 400.
+
+`fleet` (default true) reads the peers: their Ready members (`GET /ps`) and lost cards (`GET /status`), through the same
+caches a real request uses (5 s and 10 s), and asks each peer that serves a member in the order for that member's Fit and
+whether it holds its card, with `scope: "local"`, in parallel and within a second. `fresh` skips the caches and reads
+again; the answer is not kept. `scope: "local"` decides on this Host alone and only a peer Host may send it.
+
+The reply is `{host, at, pool, kind, scope, needs, unused, endpoint, choice, members, peers, notes}`:
+
+- `kind` is `pool`, `alias` or `recipe`; `scope` is `fleet` or `local`. `needs` is `{tokens, images, tools, class}`.
+- `endpoint` is `{winner, order, error}`. `order` is the candidates best first, each `{member, host, reason, forward,
+  load}`: `reason` is `ready`, `first` or `context` as the Request record keeps it, `forward` is true for a member on a
+  peer and `load` true when the answer would load it. `winner` is `order[0]`, `null` when none can answer; `error` is
+  `{status, text}` or `null`.
+- `choice` is present with a Role: `{harness, role, member, model, why, skipped, class, step_dropped}`. It may be a Provider
+  member, which the endpoint never answers with.
+- `members` are in the Pool's order, each `{member, kind, host, recipe, plan, standing, dropped_by, checks}`. `kind` is `alias` or
+  `provider`; `standing` is `winner`, `next`, `standby`, `dropped` or `kept` (a Provider member its Plan keeps);
+  `dropped_by` is the id of the first check that dropped it. A check is `{id, strategy, verdict, needs_request, why,
+  source}`: `verdict` is `pass`, `fail`, `prefer` (the member goes first), `info` (it does not decide here) or
+  `unknown` (only another Host can say); `source` names the peer that said it. Every check is evaluated, so a member
+  shows what else would drop it.
+- Check ids: `served`, `host`, `step`, `vision`, `context`, `fits`, `group`, `loaded` and `ready_on_peer` for an Alias member,
+  and `plan_held`, `ceiling`, `quota`, `pace`, `surplus`, `reserve`, `step` and `endpoint` for a Provider member.
+- `peers` is, per peer read, `{host, asked, answered, age_ms}`: `asked` lists `ps`, `status` and `explain`, `age_ms` is
+  the age of the cached state read (0 for a fresh read). `notes` say what the reply could not: a peer that did not
+  answer, or that is older than explain (its member keeps `fits` unknown).
+
 ### `GET /roles`
 
 Replies `{roles, warnings, errors, unreachable}`. A Role is `{harness, role, pool, current, member, model, why, change,

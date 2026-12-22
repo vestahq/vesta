@@ -16,6 +16,7 @@ import (
 	"github.com/vestahq/vesta/internal/cookbook"
 	"github.com/vestahq/vesta/internal/cookbook/cookbooktest"
 	"github.com/vestahq/vesta/internal/deploy"
+	"github.com/vestahq/vesta/internal/explain"
 )
 
 // fakePeer stands in for vicuna's endpoint: GET /ps reports holds (or fails with psStatus), and a chat request is
@@ -32,6 +33,11 @@ type fakePeer struct {
 	lost      []string // PCI bus ids GET /status reports in gpu_lost
 	unusable  string   // GET /status's gpu_unusable
 	psCalls   atomic.Int32
+
+	explainStatus int                             // when not 0, POST /control/pools/explain answers it
+	explainFits   string                          // the Fit failure that route reports for the member asked, "" for a fit
+	explained     atomic.Int32                    // POST /control/pools/explain calls
+	explainReq    atomic.Pointer[explain.Request] // the last one's body
 
 	statusDelay time.Duration // GET /status waits this long (or until the caller leaves) before it answers
 	statusCalls atomic.Int32
@@ -76,6 +82,23 @@ func newFakePeer(t *testing.T, holds string) *fakePeer {
 				sts = append(sts, st)
 			}
 			_ = json.NewEncoder(w).Encode(sts)
+			return
+		}
+		if r.URL.Path == "/v1/vesta/control/pools/explain" {
+			p.explained.Add(1)
+			var req explain.Request
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			p.explainReq.Store(&req)
+			if p.explainStatus != 0 {
+				w.WriteHeader(p.explainStatus)
+				return
+			}
+			fits := explain.Check{ID: "fits", Strategy: "Fits", Verdict: "pass", Why: "fits on vicuna"}
+			if p.explainFits != "" {
+				fits.Verdict, fits.Why = "fail", p.explainFits
+			}
+			_ = json.NewEncoder(w).Encode(explain.Reply{Members: []explain.Member{{Member: req.Model, Checks: []explain.Check{fits,
+				{ID: "loaded", Strategy: "Loaded", Verdict: "prefer", Why: "holds vicuna's card"}}}}})
 			return
 		}
 		b, _ := io.ReadAll(r.Body)

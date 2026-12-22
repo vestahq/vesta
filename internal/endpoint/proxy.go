@@ -171,19 +171,29 @@ func (s *Server) writeResolveError(w http.ResponseWriter, r *http.Request, err e
 	if client.Harness == "peer" {
 		w.Header().Set(notStartedHeader, "1") // resolving serves nothing
 	}
+	status, msg := s.resolveStatus(err, client, model)
+	if status == http.StatusNotFound && msg == "" {
+		writeUnknownModel(w, r, model)
+		return
+	}
+	writeError(w, r, status, msg)
+}
+
+// resolveStatus is the status a request whose model did not resolve gets, with its text; the text is "" for the plain
+// unknown model.
+func (s *Server) resolveStatus(err error, client clients.Client, model string) (int, string) {
 	switch {
 	case errors.Is(err, cookbook.ErrAmbiguous), errors.Is(err, errNoVision):
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		return http.StatusBadRequest, err.Error()
 	case errors.Is(err, cookbook.ErrNoRecipe) && client.Harness == "peer":
-		writeError(w, r, http.StatusNotFound, fmt.Sprintf("%q is not served by %s (its Cookbook may be behind %s's)",
-			model, s.deps.Host.Name, strings.TrimPrefix(client.Name, "peer-")))
+		return http.StatusNotFound, fmt.Sprintf("%q is not served by %s (its Cookbook may be behind %s's)",
+			model, s.deps.Host.Name, strings.TrimPrefix(client.Name, "peer-"))
 	case errors.Is(err, cookbook.ErrNoRecipe):
-		writeUnknownModel(w, r, model)
+		return http.StatusNotFound, ""
 	case deploy.IsCardDown(err):
-		writeError(w, r, http.StatusServiceUnavailable, err.Error())
-	default:
-		writeError(w, r, http.StatusInternalServerError, err.Error())
+		return http.StatusServiceUnavailable, err.Error()
 	}
+	return http.StatusInternalServerError, err.Error()
 }
 
 // peerPoolOK fills q with what a peer forwarding a Pool's request says: which Pool and why. The peer may ask for the

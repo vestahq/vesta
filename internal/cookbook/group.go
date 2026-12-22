@@ -67,6 +67,22 @@ func (c *Catalog) GroupOf(recipeID string) (name string, g Group, ok bool) {
 	return "", Group{}, false
 }
 
+// GroupPartners are the recipe IDs of the other members of recipeID's Group, in the Group's order; none for a recipe in
+// no Group.
+func (c *Catalog) GroupPartners(recipeID string) []string {
+	_, g, ok := c.GroupOf(recipeID)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, m := range g.Members {
+		if id, found := c.memberID(m); found && id != recipeID {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // checkGroups reports, per Group in groups.json: no members, a member that is no Alias or recipe, a member listed
 // twice, a recipe that is a member of this or another Group twice over, and a negative headroom.
 func (c *Catalog) checkGroups() []error {

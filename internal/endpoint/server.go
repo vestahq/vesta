@@ -41,6 +41,8 @@ type Manager interface {
 // Keys looks up client API keys. *clients.Keys satisfies it.
 type Keys interface {
 	Lookup(token string) (clients.Client, bool)
+	// List returns every Client, for a request that names one (explain).
+	List() []clients.Client
 }
 
 // Recorder receives one telemetry Request per proxied call, and one Step per call a Harness reports.

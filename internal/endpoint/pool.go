@@ -84,6 +84,35 @@ type poolIn struct {
 	model  string
 	needs  needs
 	cards  cardReader
+	// cat is the Catalog to decide over; nil is the Host's current one (explain decides over one with a Pool replaced).
+	cat *cookbook.Catalog
+	// view is the state the decision reads besides the card; nil is the Host's and the peers' own.
+	view *stateView
+	// noPeers decides on this Host alone: no peer is read and none holds a member.
+	noPeers bool
+}
+
+// stateView is what a decision reads of the machine and of its peers, other than the card: whether a recipe fits this
+// Host's card, which recipes are Ready on a peer and whether a peer's cards work. Explain swaps in a view that says
+// what a scenario would; serving reads the real one (liveView).
+type stateView struct {
+	fit       func(r cookbook.Recipe) (ok bool, why string)
+	peerReady func(ctx context.Context, peers []fleet.Peer) map[string]map[string]bool
+	peerCards func(ctx context.Context, p fleet.Peer) cardState
+}
+
+// liveView is the view serving reads: Deps.RecipeFit and the peers' cached /ps and /status.
+func (s *Server) liveView() *stateView {
+	return &stateView{
+		fit: func(r cookbook.Recipe) (bool, string) {
+			if s.deps.RecipeFit == nil {
+				return true, ""
+			}
+			return s.deps.RecipeFit(r)
+		},
+		peerReady: s.peerActive,
+		peerCards: s.peerCards,
+	}
 }
 
 // resolve returns where model's request goes, best first, and the Pool it named ("" for an Alias or recipe): the
@@ -97,9 +126,16 @@ func (s *Server) resolve(ctx context.Context, client clients.Client, model strin
 // never forwarded again; anything else goes to the Host fleet.Route picks. rec, if not nil, is written one Check for
 // every member and every test applied; the answer is the same with or without it.
 func (s *Server) decide(ctx context.Context, in poolIn, rec *recorder) ([]candidate, string, *roles.StepDecision, *poolSeen, error) {
-	cat := s.deps.Catalog.Current()
+	cat := in.cat
+	if cat == nil {
+		cat = s.deps.Catalog.Current()
+	}
+	view := in.view
+	if view == nil {
+		view = s.liveView()
+	}
 	var peers []fleet.Peer
-	if in.client.Harness != "peer" {
+	if in.client.Harness != "peer" && !in.noPeers {
 		peers = fleet.PeersOf(s.deps.Fleet)
 	}
 	model := in.model
@@ -115,13 +151,19 @@ func (s *Server) decide(ctx context.Context, in poolIn, rec *recorder) ([]candid
 		// An Alias pinned to a peer's lost card fails here with the cause, instead of the peer's engine failing
 		// after a wait. Only a Pool may fall back to another member.
 		if p := target.Peer; p != nil {
-			if err := s.peerCards(ctx, *p).err(); err != nil {
+			if err := view.peerCards(ctx, *p).err(); err != nil {
 				rec.check(checkHost, "Host", target, verdictFail, false, err.Error())
 				return nil, "", nil, nil, fmt.Errorf("%q runs on %s: %w", model, p.Name, err)
 			}
 		}
 		if rec.on() {
 			rec.check(checkServed, roles.StrategyServed, target, verdictPass, false, "served by "+where(target, s.deps.Host.Name))
+			if target.Peer == nil {
+				loaded := in.cards.Loaded()
+				rec.loaded([]fleet.Target{target}, loaded, loadedMember([]fleet.Target{target}, loaded, in.cards.Active))
+				ok, why := view.fit(target.Offer.Recipe)
+				rec.fit(target, why, ok, false)
+			}
 		}
 		return []candidate{{target: target}}, "", nil, nil, nil
 	}
@@ -158,14 +200,11 @@ func (s *Server) decide(ctx context.Context, in poolIn, rec *recorder) ([]candid
 		if m.Peer != nil {
 			return true, "" // a peer's Fit is not observable here
 		}
-		if s.deps.RecipeFit == nil {
-			return true, ""
-		}
-		return s.deps.RecipeFit(m.Offer.Recipe)
+		return view.fit(m.Offer.Recipe)
 	}
 	cands, err := choose(model, members, active, fitFor, func(ps []fleet.Peer) map[string]map[string]bool {
-		return s.peerActive(ctx, ps)
-	}, func(ms []fleet.Target) ([]fleet.Target, error) { return s.dropDownPeers(ctx, ms, rec) }, in.needs, rec)
+		return view.peerReady(ctx, ps)
+	}, func(ms []fleet.Target) ([]fleet.Target, error) { return s.dropDownPeers(ctx, ms, view.peerCards, rec) }, in.needs, rec)
 	return cands, model, step, &poolSeen{images: in.needs.images, held: active}, err
 }
 
@@ -407,7 +446,7 @@ func (s *Server) peerStatusCards(ctx context.Context, p fleet.Peer) (cardState, 
 // driver that does not work. It returns the members left and, for the first peer dropped, why. A peer reports a lost card
 // by PCI bus id, not by the Cookbook's card name, so one lost card takes the whole peer out: that Host needs a reboot
 // before it loads anything.
-func (s *Server) dropDownPeers(ctx context.Context, members []fleet.Target, rec *recorder) ([]fleet.Target, error) {
+func (s *Server) dropDownPeers(ctx context.Context, members []fleet.Target, cards func(context.Context, fleet.Peer) cardState, rec *recorder) ([]fleet.Target, error) {
 	down := map[string]error{}
 	var first error
 	for _, m := range members {
@@ -415,7 +454,7 @@ func (s *Server) dropDownPeers(ctx context.Context, members []fleet.Target, rec 
 			continue
 		}
 		if _, seen := down[m.Peer.Name]; !seen {
-			err := s.peerCards(ctx, *m.Peer).err()
+			err := cards(ctx, *m.Peer).err()
 			if err != nil {
 				err = fmt.Errorf("%s: %w", m.Peer.Name, err)
 				first = cmp.Or(first, err)
@@ -485,21 +524,26 @@ func (s *Server) peerPS(ctx context.Context, p fleet.Peer) (map[string]bool, err
 
 // readPS does the GET /ps of flight f for peer p, stores the answer in e and wakes the waiters.
 func (s *Server) readPS(ctx context.Context, p fleet.Peer, e *psEntry, f *psFlight) {
-	var sts []deploy.Status
-	err := s.peers.GetUnlessDown(ctx, p, s.deps.Fleet.Token, peerapi.ControlPrefix+"/ps", peerStateTimeout, &sts)
-	if err == nil {
-		f.held = map[string]bool{}
-		for _, st := range sts {
-			if st.State == deploy.Ready {
-				f.held[st.Recipe] = true
-			}
-		}
-	}
-	f.err = err
+	f.held, f.err = s.fetchPS(ctx, p)
 	s.psMu.Lock()
 	e.held, e.err, e.until, e.flight = f.held, f.err, time.Now().Add(peerPSTTL), nil
 	s.psMu.Unlock()
 	close(f.done)
+}
+
+// fetchPS reads the recipes Ready on peer p from its GET /ps now, without the cache.
+func (s *Server) fetchPS(ctx context.Context, p fleet.Peer) (map[string]bool, error) {
+	var sts []deploy.Status
+	if err := s.peers.GetUnlessDown(ctx, p, s.deps.Fleet.Token, peerapi.ControlPrefix+"/ps", peerStateTimeout, &sts); err != nil {
+		return nil, err
+	}
+	held := map[string]bool{}
+	for _, st := range sts {
+		if st.State == deploy.Ready {
+			held[st.Recipe] = true
+		}
+	}
+	return held, nil
 }
 
 // imageTypes are the content part types that carry an image: Chat Completions, Anthropic Messages, Responses.
@@ -574,6 +618,13 @@ func (s *Server) stepFilter(cat *cookbook.Catalog, pool string, members []fleet.
 // stepEvidence is the evidence for pool's members, read from the Cookbook once per Catalog: a save of an Audition or
 // an Exam is a Cookbook commit, which swaps the Catalog.
 func (s *Server) stepEvidence(cat *cookbook.Catalog, pool string) map[string]roles.MemberEvidence {
+	if cat != s.deps.Catalog.Current() {
+		// A Catalog explain made with a Pool replaced: read, and not remembered in place of the Host's.
+		if s.deps.CookbookDir == "" {
+			return nil
+		}
+		return roles.StepEvidence(cat, s.deps.CookbookDir, pool)
+	}
 	s.evMu.Lock()
 	defer s.evMu.Unlock()
 	if s.evCat != cat {

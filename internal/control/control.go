@@ -25,6 +25,7 @@ import (
 	"github.com/vestahq/vesta/internal/deploy"
 	"github.com/vestahq/vesta/internal/exam"
 	"github.com/vestahq/vesta/internal/executor"
+	"github.com/vestahq/vesta/internal/explain"
 	"github.com/vestahq/vesta/internal/fit"
 	"github.com/vestahq/vesta/internal/fleet"
 	"github.com/vestahq/vesta/internal/gpumem"
@@ -100,6 +101,9 @@ type Deps struct {
 	// Daemon is the executor's own daemon (berthd), for berth_down in GET /status and the stream and for POST /berth/start;
 	// nil means the executor has none.
 	Daemon executor.Daemon
+	// Explain backs POST /pools/explain, the dry run of a Pool request; peer is true for a call forwarded by a peer
+	// Host. The endpoint implements it (wire sets it); nil makes the route answer 503.
+	Explain func(ctx context.Context, req explain.Request, peer bool) (explain.Reply, error)
 }
 
 // Handler returns the control API's routes. It is the one mux for this socket: fitRoutes and clientRoutes register
@@ -113,6 +117,7 @@ func Handler(d Deps) http.Handler {
 	keepRoutes(mux, d)
 	fitRoutes(mux, d)
 	poolsRoutes(mux, d)
+	explainRoutes(mux, d)
 	clientRoutes(mux, d)
 	hostRoutes(mux, d)
 	uiRoutes(mux, d)

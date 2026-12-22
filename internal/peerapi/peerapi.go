@@ -4,6 +4,7 @@
 package peerapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -204,6 +205,20 @@ func (c *Client) HTTP() *http.Client {
 // Get decodes the JSON that peer p answers GET path (the whole path, such as Hello) into v, sending the key token
 // gives for p and waiting at most timeout. It returns an *Error saying why when it cannot.
 func (c *Client) Get(ctx context.Context, p fleet.Peer, token func(name string) (string, bool), path string, timeout time.Duration, v any) error {
+	return c.call(ctx, p, token, http.MethodGet, path, nil, timeout, v)
+}
+
+// PostJSON is Get for a POST of body, which it encodes as JSON: it decodes the JSON the peer answers into v. Like Get
+// it neither remembers a peer as down nor skips one that is.
+func (c *Client) PostJSON(ctx context.Context, p fleet.Peer, token func(name string) (string, bool), path string, body any, timeout time.Duration, v any) error {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return &Error{Host: p.Name, Path: path, Kind: KindBadReply, Err: err}
+	}
+	return c.call(ctx, p, token, http.MethodPost, path, b, timeout, v)
+}
+
+func (c *Client) call(ctx context.Context, p fleet.Peer, token func(name string) (string, bool), method, path string, body []byte, timeout time.Duration, v any) error {
 	route, _, _ := strings.Cut(path, "?")
 	fail := func(k Kind, err error) error { return &Error{Host: p.Name, Path: route, Kind: k, Err: err} }
 	key, ok := token(p.Name)
@@ -213,11 +228,14 @@ func (c *Client) Get(ctx context.Context, p fleet.Peer, token func(name string) 
 	callerCtx := ctx
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(p.URL, "/")+path, nil)
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(p.URL, "/")+path, bytes.NewReader(body))
 	if err != nil {
 		return fail(KindUnreachable, err)
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	// A timeout shorter than DialTimeout ends an unanswered dial with a bare context error, not a *net.OpError: only
 	// a connection that was never obtained says the peer took no request.
 	var connected atomic.Bool
