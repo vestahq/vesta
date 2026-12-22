@@ -16,8 +16,8 @@ import (
 )
 
 type examAddOptions struct {
-	repo, commit, session, base, reference, task, check, build, kind string
-	pr, timeout                                                      int
+	repo, commit, session, base, reference, task, check, build, setup, kind string
+	pr, timeout                                                             int
 }
 
 func examAddFlags() (*flag.FlagSet, *examAddOptions) {
@@ -32,6 +32,7 @@ func examAddFlags() (*flag.FlagSet, *examAddOptions) {
 	fs.StringVar(&o.task, "task", "", "the instructions `TEXT`: required with --base, replaces the message or the session's first message otherwise")
 	fs.StringVar(&o.check, "check", "", "the check `COMMAND`: it must fail at the base (with the reference's tests applied) and pass at the reference, else a judge grades; {files} stands for those test files")
 	fs.StringVar(&o.build, "build", "", "the build `COMMAND` that must pass at the base (default: go build ./... for a Go module, else none)")
+	fs.StringVar(&o.setup, "setup", "", "a `COMMAND` run in each clone before an Attempt and before its check, with the network off: what the tree needs and git does not hold, such as installed dependencies")
 	fs.StringVar(&o.kind, "kind", "", "file the Exercise as `KIND`: fix, feature, refactor or docs (default: guessed from the task and the diff)")
 	fs.IntVar(&o.timeout, "timeout", 600, "each build or check may take this many `SECONDS`")
 	return fs, o
@@ -61,7 +62,7 @@ func examAdd(args []string, out io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	req := exam.Request{Commit: o.commit, PR: o.pr, Base: o.base, Reference: o.reference, Task: o.task, Kind: o.kind,
-		Check: o.check, Build: o.build}
+		Check: o.check, Build: o.build, Setup: o.setup}
 	repoPath := o.repo
 	if o.session != "" {
 		dir, err := ompSessions()

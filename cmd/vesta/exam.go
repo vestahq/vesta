@@ -58,7 +58,7 @@ exam report --role ROLE --candidate MODEL --attempts FILE --grades FILE [--exam 
 exam reports [EXAM]
 exam calibrate [--exam main] [--since 7d] [--pass 0.5] [--min-steps 20] [--kept 0.6]
 exam propose [--exam main] [--since 7d]
-exam add EXAM (--commit SHA | --pr N | --session ID | --base SHA --task TEXT) [--repo PATH] [--reference SHA] [--task TEXT] [--check CMD] [--build CMD] [--kind KIND] [--timeout 600]
+exam add EXAM (--commit SHA | --pr N | --session ID | --base SHA --task TEXT) [--repo PATH] [--reference SHA] [--task TEXT] [--check CMD] [--build CMD] [--setup CMD] [--kind KIND] [--timeout 600]
 exam rm EXAM ID...
 exam ls [EXAM]`
 

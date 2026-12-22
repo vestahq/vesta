@@ -56,6 +56,7 @@ type addExerciseRequest struct {
 	Kind      string `json:"kind"`
 	Check     string `json:"check"` // a shell command, run on this Host in a copy of the repo
 	Build     string `json:"build"` // a shell command, run on this Host in a copy of the repo
+	Setup     string `json:"setup"` // a shell command, run on this Host in each clone before an Attempt and its check
 	Timeout   int    `json:"timeout"`
 }
 
@@ -184,7 +185,7 @@ func addExercise(ctx context.Context, cookbook string, req addExerciseRequest) (
 	}
 	r := exam.Request{Repo: repo, Commit: strings.TrimSpace(req.Commit), PR: req.PR, Base: strings.TrimSpace(req.Base),
 		Reference: strings.TrimSpace(req.Reference), Task: req.Task, Kind: req.Kind, Check: strings.TrimSpace(req.Check),
-		Build: strings.TrimSpace(req.Build)}
+		Build: strings.TrimSpace(req.Build), Setup: strings.TrimSpace(req.Setup)}
 	c, err := r.Candidate(ctx)
 	if err != nil {
 		return bad(err)

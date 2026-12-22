@@ -474,7 +474,7 @@ vesta exam reports [EXAM]
 vesta exam calibrate [--exam main] [--since 7d] [--pass 0.5] [--min-steps 20] [--kept 0.6]
 vesta exam propose [--exam main] [--since 7d]
 vesta exam add EXAM (--commit COMMIT | --pr N | --session ID | --base COMMIT --task TEXT) [--repo PATH]
-               [--reference COMMIT] [--task TEXT] [--check COMMAND] [--build COMMAND] [--kind KIND] [--timeout 600]
+               [--reference COMMIT] [--task TEXT] [--check COMMAND] [--build COMMAND] [--setup COMMAND] [--kind KIND] [--timeout 600]
 vesta exam rm EXAM ID...
 vesta exam ls [EXAM]
 ```
@@ -528,7 +528,9 @@ commit that does a task you wrote, or replaces a session's fix), `--task TEXT` (
 session's), `--check COMMAND` (the check: it must fail at the start, with the reference's test files applied, and pass at the
 reference, which a task you wrote must name with `--reference`; `{files}` stands for those test files; if it does not hold, or there
 is no check and the reference changed no test, a judge grades the Exercise and the output says why), `--build COMMAND` (must pass at
-the start; default `go build ./...` for a Go module), `--kind fix|feature|refactor|docs` (default: guessed), `--timeout SECONDS`
+the start; default `go build ./...` for a Go module), `--setup COMMAND` (run in each clone before an Attempt and before its check, with the
+network off, and after each checkout of the verification: installed dependencies and the like; the diff an Attempt leaves must not
+depend on what it makes, so put it where git ignores it), `--kind fix|feature|refactor|docs` (default: guessed), `--timeout SECONDS`
 (600 for each build or check). An Exercise already in the Exam changes nothing; another under the same id is refused.
 `--json` prints `{exam, version, hash, exercises, id, kind, source, graded, verified, note, unchanged, commit}`.
 

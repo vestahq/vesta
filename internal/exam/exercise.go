@@ -65,6 +65,9 @@ type Exercise struct {
 	Lines     int    `json:"lines"`
 	Graded    string `json:"graded"`
 	Check     *Check `json:"check,omitempty"`
+	// Setup is a shell command run in a fresh clone of the Parent before an Attempt and before its check: what the tree
+	// needs and git does not hold, such as installed dependencies. Empty: nothing.
+	Setup string `json:"setup,omitempty"`
 	// Source is how the Exercise was made: empty when mined by build, else one of the Source constants.
 	Source string `json:"source,omitempty"`
 	// Heldout marks the half kept out of any prompt tuning.
