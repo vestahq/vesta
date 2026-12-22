@@ -208,7 +208,7 @@ func (s *Server) Explain(ctx context.Context, req explain.Request, peer bool) (e
 func (s *Server) explainClient(c explain.Client, peer bool) (clients.Client, error) {
 	out := clients.Client{Name: c.Name, Harness: c.Harness}
 	if c.Name != "" {
-		list := s.deps.Keys.List()
+		list := s.deps.Keys.List() // once: the order of a second call may differ
 		i := slices.IndexFunc(list, func(k clients.Client) bool { return k.Name == c.Name })
 		if i < 0 {
 			return out, explain.Badf("client %q is not a known Client", c.Name)

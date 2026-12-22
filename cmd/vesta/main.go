@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"runtime/debug"
 	"slices"
 	"sort"
@@ -308,33 +309,53 @@ func flagGroups(name, sub string, all bool) []flagGroup {
 		}
 		return nil
 	}
-	if fs := c.flags(""); fs != nil {
+	subs := false
+	for _, l := range c.usageLines() {
+		subs = subs || subcommandOf(l) != ""
+	}
+	if fs := c.flags(""); fs != nil && !subs {
 		return []flagGroup{{"flags:", fs}}
 	}
-	// Subcommands that take the same flags share one group.
+	// Subcommands that take the same flags share one group; the flags of the usage forms that name none (pools'
+	// --since) are the group of the command itself.
 	var groups []flagGroup
 	var texts []string
 	seen := map[string]bool{}
 	for _, l := range c.usageLines() {
-		f := strings.Fields(l)
-		if len(f) < 2 || seen[f[1]] {
+		sub := subcommandOf(l)
+		if seen[sub] {
 			continue
 		}
-		seen[f[1]] = true
-		fs := c.flags(f[1])
+		seen[sub] = true
+		fs := c.flags(sub)
 		if fs == nil {
 			continue
 		}
+		title := name + " flags:"
+		if sub != "" {
+			title = name + " " + sub + " flags:"
+		}
 		text := strings.Join(flagLines(fs), "\n")
 		if i := slices.Index(texts, text); i >= 0 {
-			groups[i].title = strings.TrimSuffix(groups[i].title, " flags:") + ", " + name + " " + f[1] + " flags:"
+			groups[i].title = strings.TrimSuffix(groups[i].title, " flags:") + ", " + name + " " + sub + " flags:"
 			continue
 		}
 		texts = append(texts, text)
-		groups = append(groups, flagGroup{name + " " + f[1] + " flags:", fs})
+		groups = append(groups, flagGroup{title, fs})
 	}
 	return groups
 }
+
+// subcommandOf is the subcommand a usage line names (the lowercase word after the command's name: "cookbook lock"), or
+// "" for a line that has none ("pools [--since 30d]").
+func subcommandOf(line string) string {
+	if f := strings.Fields(line); len(f) > 1 && subcommandWord.MatchString(f[1]) {
+		return f[1]
+	}
+	return ""
+}
+
+var subcommandWord = regexp.MustCompile(`^[a-z][a-z-]*$`)
 
 // flagsText is "\n" and the flag lines of flagGroups, or "" when there are none.
 func flagsText(name, sub string, all bool) string {
