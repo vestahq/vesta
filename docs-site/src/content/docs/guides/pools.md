@@ -75,20 +75,31 @@ The Pools view (`#view=pools`, and `&pool=NAME` for one Pool, which the Pool tag
 shows what each Pool decides, over the last 7 days and across the Fleet. All of it is what Vesta already records or
 computes from the Cookbook, the Plans' readings and the Fit; `GET /pools` carries it. Per Pool it shows:
 
-- where the next request goes: the member holding a card, else the first that fits;
-- its members in order, each with where it runs (the Host, or the Plan) and whether it holds the card;
-- what every Strategy says of each member now, kept or dropped with the reason: *Served* (some Host of the Fleet serves
-  the Alias), *Fits* (the Fit verdict on that Host), and for a Provider member *Plan held* (which Harnesses hold the Plan),
-  *Ceiling*, *Quota*, *Pace*, *Surplus* and *Reserve*;
-- how many requests each member answered, and why (`ready`, `first`, `context`);
+- a graph of where a request goes, drawn from the dry run of [`POST /pools/explain`](/docs/reference/control-api/): the
+  request on the left, a small node for each member in the Pool's order, the answer on the right. A numbered curve runs
+  from the request to every member. The path the request takes is thick and orange and pulses; a member the Pool drops
+  hangs on a thin dashed grey curve with the check that dropped it as a pill on that curve ("✕ Context: ...") and a crossed
+  end; a member that waits is dotted (*standby*); a Provider member is *harness only*, because the endpoint never calls a
+  subscription. A node shows its rank, where it runs (the Host, or the Plan), one status (*Answers*, *Next*, *Standby*,
+  *Dropped*, *Harness only*) and a glyph for each check: ✓ passes, ✕ fails, ↑ goes first, i does not decide here, ? only
+  another Host can say. A Group links its members in a badge. Hover, focus or click a node to read every check with its
+  reason, and what the node answered over 7 days; the popover opens on the side away from the answer's path. On a phone
+  the graph runs down a spine and a tap opens the checks in a sheet at the bottom of the screen;
+- the request it tries: *Short chat*, *Long-context coding step*, *Image request*, *omp plan* or *Claude Code sonnet*, one
+  row above the Pools. It is a dry run on this Host: nothing is started, loaded or recorded, and the graph is drawn
+  again when you pick another. A Role is asked only of a Pool it points at;
+- what every check says of each member, in the node's popover, in the order they apply: *Served* (some Host of the Fleet
+  serves the Alias), *Fits* (the Fit verdict on that Host), and for a Provider member *Plan held* (which Harnesses hold
+  the Plan), *Ceiling*, *Quota*, *Pace*, *Surplus* and *Reserve*;
+- how many requests each member answered, and why (`ready`, `first`, `context`), in the popover;
 - who sends to the Pool: each claimed Role that points at it, with the member the Strategies keep for that Harness and the
   share of its steps over 7 days that Vesta chose and you kept, and the Clients that asked, with the Host that
   forwarded them;
-- what the Harnesses' steps said of each member (see below);
+- what the Harnesses' steps said of each member (see below), in the popover;
 - its newest requests, with the reason recorded.
 
 
-<figure class="vesta-shot"><a href="/docs/shots/pools.png"><img class="shot" src="/docs/shots/pools.png" width="1084" height="919" alt="The Pools view: the auto Pool says where its next request goes, lists its members in order with where each runs and what every Strategy says of it, then who sends to it and its newest requests" loading="lazy" decoding="async"></a></figure>
+<figure class="vesta-shot"><a href="/docs/shots/pools.png"><img class="shot" src="/docs/shots/pools.png" width="1070" height="872" alt="The Pools view: the auto Pool drawn as a graph from the request to the answer, the path the request takes lit and the members it drops hanging on dashed curves with the check that dropped each, then who sends to it and its newest requests" loading="lazy" decoding="async"></a></figure>
 
 `vesta pools` shows each Pool across the Fleet over the last 30 days (`--since 7d` or `--since 12h` for another
 window), asking each peer: its members in order with the Host that serves each, their speed, how many of the Pool's

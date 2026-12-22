@@ -29,6 +29,12 @@ writes full-page `STATE-{desktop,phone}-{dark,light}.png` here (with reduced mot
 
 Other themes: change `dark` and `light` in a file name.
 
+The graph of step 2 is built (`internal/ui/assets/poolgraph.js`); `built/` has its captures from the dev server, which `scripts/uicheck.sh`
+writes as `pools-graph-*.png`: `short-*` the default request and `long-*` one that drops members, at 1440 and 390, dark and light.
+It fixes what the mockup got wrong: a drop label sits on the flat run of its own edge and no other edge runs under it; the
+popover opens on the side away from the answer's path (on a phone, a sheet fixed to the bottom of the screen); a Pool of
+four members is 400 px tall. Only the five presets of the scenario bar are built; its sliders and switches, the what-if switches, edit mode and replay are the steps that follow.
+
 ### The screen
 
 - **Compact nodes.** Each member is a small node: its rank, Host (or Plan), name and one status pill (Answers, Standby, Dropped,
