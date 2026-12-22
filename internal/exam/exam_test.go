@@ -239,3 +239,16 @@ func TestVerifyRerunsTheBuildAtTheMerge(t *testing.T) {
 		t.Errorf("%+v %v", res.Exercises, res.Unverified)
 	}
 }
+
+// A setup runs at the parent and again at the merge, and is kept in the Exercise for the Attempt and the grader.
+func TestVerifyKeepsTheSetup(t *testing.T) {
+	dir := fixtureRepo(t)
+	res, err := Build(context.Background(), Options{Repos: []Repo{{Name: "fx", Path: dir}}, N: 1,
+		Commands: map[string]Commands{"fx": {Setup: "touch setup.done", Test: "test -f setup.done && grep -q fixed src.txt"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Exercises) != 1 || res.Exercises[0].Graded != GradedTests || res.Exercises[0].Setup != "touch setup.done" {
+		t.Errorf("%+v %v", res.Exercises, res.Unverified)
+	}
+}

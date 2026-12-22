@@ -343,10 +343,11 @@ type Request struct {
 	Kind      string   // replaces the guessed kind
 	Check     string   // the check command; {files} stands for the reference's test files
 	Build     string   // must pass at the base; default go build ./... in a Go module
+	Setup     string   // run in each clone before an Attempt and its check, and after each checkout of the verification
 }
 
 // Commands are the build and check of the Request.
-func (r Request) Commands() Commands { return Commands{Build: r.Build, Test: r.Check} }
+func (r Request) Commands() Commands { return Commands{Build: r.Build, Test: r.Check, Setup: r.Setup} }
 
 // Candidate makes the Candidate the Request names, with no check of the history filters.
 func (r Request) Candidate(ctx context.Context) (Candidate, error) {

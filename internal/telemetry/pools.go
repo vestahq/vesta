@@ -105,11 +105,21 @@ type PoolRequest struct {
 	Outcome string    `json:"outcome"` // "ok", "error" or "cancelled"
 	Status  int       `json:"status"`
 	API     string    `json:"api"` // "provider" for a Provider call a Harness reported
+	// The shape the Pool decided on, none of it content: the request's id, prompt tokens, effort and class ("" without
+	// the step Strategy), the image parts it carried and the recipe that held the card ("" for none). Images and Held
+	// are nil for a request recorded before they were kept.
+	RequestID    string  `json:"request_id"`
+	PromptTokens int     `json:"prompt_tokens"`
+	Effort       string  `json:"effort"`
+	Class        string  `json:"class"`
+	Images       *int    `json:"images"`
+	Held         *string `json:"held"`
 }
 
 // PoolRecent returns the newest n requests on host that named pool since since, newest first.
 func (s *Store) PoolRecent(host, pool string, since time.Time, n int) ([]PoolRequest, error) {
-	rows, err := s.read.Query(`SELECT at, client, recipe, pool_reason, pool_why, outcome, status, api FROM requests
+	rows, err := s.read.Query(`SELECT at, client, recipe, pool_reason, pool_why, outcome, status, api,
+		request_id, prompt_tokens, effort, pool_class, images, held FROM requests
 		WHERE pool = ? AND host = ? AND at >= ? ORDER BY at DESC, id DESC LIMIT ?`, pool, host, since.UnixMilli(), n)
 	if err != nil {
 		return nil, fmt.Errorf("telemetry: pool recent: %w", err)
@@ -119,7 +129,8 @@ func (s *Store) PoolRecent(host, pool string, since time.Time, n int) ([]PoolReq
 	for rows.Next() {
 		var r PoolRequest
 		var at int64
-		if err := rows.Scan(&at, &r.Client, &r.Recipe, &r.Reason, &r.Why, &r.Outcome, &r.Status, &r.API); err != nil {
+		if err := rows.Scan(&at, &r.Client, &r.Recipe, &r.Reason, &r.Why, &r.Outcome, &r.Status, &r.API,
+			&r.RequestID, &r.PromptTokens, &r.Effort, &r.Class, &r.Images, &r.Held); err != nil {
 			return nil, fmt.Errorf("telemetry: pool recent: %w", err)
 		}
 		r.At = time.UnixMilli(at)

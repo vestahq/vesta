@@ -57,59 +57,116 @@ type candidate struct {
 
 // needs is what a request asks of the model that answers it, read from its body.
 type needs struct {
-	image  bool // it carries an image
+	images int  // how many image parts it carries
 	tools  bool // it offers tools
 	tokens int  // its prompt and reply budget, estimated high
 }
 
-// resolve returns where model's request goes, best first, and the Pool it named ("" for an Alias or recipe). A Pool
+// poolSeen is what the Pool saw when it decided, for the request's record: the images the request carried and the
+// recipe that held this Host's card ("" when none did).
+type poolSeen struct {
+	images int
+	held   string
+}
+
+// cardReader is what the decision reads of this Host's card: the Deployments that hold it. It is read-only, so a
+// decision has no way to start or stop anything. *deploy.Manager satisfies it.
+type cardReader interface {
+	// Active returns the Deployment that holds the card, Ready or loading; ok is false when none does.
+	Active() (st deploy.Status, ok bool)
+	// Loaded returns every Deployment that holds the card, Ready or loading: several when a Group shares it.
+	Loaded() []deploy.Status
+}
+
+// poolIn is what the decision reads of a request: who asks, the model it names, what it needs and the card.
+type poolIn struct {
+	client clients.Client
+	model  string
+	needs  needs
+	cards  cardReader
+}
+
+// resolve returns where model's request goes, best first, and the Pool it named ("" for an Alias or recipe): the
+// needs of the request's body, then decide.
+func (s *Server) resolve(ctx context.Context, client clients.Client, model string, rb *reqBody) ([]candidate, string, *roles.StepDecision, *poolSeen, error) {
+	return s.decide(ctx, poolIn{client: client, model: model, needs: needsOf(rb.object()), cards: s.deps.Manager}, nil)
+}
+
+// decide returns where a request goes, best first, and the Pool it named ("" for an Alias or recipe). A Pool
 // resolves on the Fleet's members (ADR 0012), except for a peer's request, which resolves on this Host alone and is
-// never forwarded again; anything else goes to the Host fleet.Route picks.
-func (s *Server) resolve(ctx context.Context, client clients.Client, model string, rb *reqBody) ([]candidate, string, *roles.StepDecision, error) {
+// never forwarded again; anything else goes to the Host fleet.Route picks. rec, if not nil, is written one Check for
+// every member and every test applied; the answer is the same with or without it.
+func (s *Server) decide(ctx context.Context, in poolIn, rec *recorder) ([]candidate, string, *roles.StepDecision, *poolSeen, error) {
 	cat := s.deps.Catalog.Current()
 	var peers []fleet.Peer
-	if client.Harness != "peer" {
+	if in.client.Harness != "peer" {
 		peers = fleet.PeersOf(s.deps.Fleet)
 	}
+	model := in.model
 	members, isPool, err := fleet.PoolMembers(cat, s.deps.Host.Cards, peers, model)
 	if err != nil {
-		return nil, "", nil, err
+		return nil, "", nil, nil, err
 	}
 	if !isPool {
 		target, err := fleet.Route(cat, s.deps.Host.Cards, peers, model)
 		if err != nil {
-			return nil, "", nil, err
+			return nil, "", nil, nil, err
 		}
 		// An Alias pinned to a peer's lost card fails here with the cause, instead of the peer's engine failing
 		// after a wait. Only a Pool may fall back to another member.
 		if p := target.Peer; p != nil {
 			if err := s.peerCards(ctx, *p).err(); err != nil {
-				return nil, "", nil, fmt.Errorf("%q runs on %s: %w", model, p.Name, err)
+				rec.check(checkHost, "Host", target, verdictFail, false, err.Error())
+				return nil, "", nil, nil, fmt.Errorf("%q runs on %s: %w", model, p.Name, err)
 			}
 		}
-		return []candidate{{target: target}}, "", nil, nil
+		if rec.on() {
+			rec.check(checkServed, roles.StrategyServed, target, verdictPass, false, "served by "+where(target, s.deps.Host.Name))
+		}
+		return []candidate{{target: target}}, "", nil, nil, nil
 	}
 	if len(members) == 0 {
-		return nil, "", nil, fmt.Errorf("%w %q: no member of the Pool runs on a Host of the Fleet", cookbook.ErrNoRecipe, model)
+		return nil, "", nil, nil, fmt.Errorf("%w %q: no member of the Pool runs on a Host of the Fleet", cookbook.ErrNoRecipe, model)
 	}
+	if rec.on() {
+		for _, m := range members {
+			rec.check(checkServed, roles.StrategyServed, m, verdictPass, false, "served by "+where(m, s.deps.Host.Name))
+			if m.Peer != nil {
+				rec.check(checkHost, "Host", m, verdictInfo, false, m.Peer.Name+" decides when the request arrives")
+			} else {
+				rec.check(checkHost, "Host", m, verdictInfo, false, "runs on "+s.deps.Host.Name)
+			}
+		}
+	}
+	all := members
 	var step *roles.StepDecision
-	if on, _ := cat.Pools[model].Step(); on && client.Harness != "peer" {
-		members, step = s.stepFilter(cat, model, members, rb)
+	if on, _ := cat.Pools[model].Step(); on && in.client.Harness != "peer" {
+		members, step = s.stepFilter(cat, model, members, in.needs, rec)
+	} else if rec.on() {
+		why := "the Pool has no step Strategy"
+		if in.client.Harness == "peer" {
+			why = "a peer's request is not filtered again"
+		}
+		for _, m := range members {
+			rec.check(checkStep, "Step", m, verdictInfo, true, why)
+		}
 	}
-	active := loadedMember(members, s.deps.Manager.Loaded(), s.deps.Manager.Active)
-	fitFor := func(m fleet.Target) bool {
+	loaded := in.cards.Loaded()
+	active := loadedMember(members, loaded, in.cards.Active)
+	rec.loaded(all, loaded, active)
+	fitFor := func(m fleet.Target) (bool, string) {
 		if m.Peer != nil {
-			return true // a peer's Fit is not observable here
+			return true, "" // a peer's Fit is not observable here
 		}
 		if s.deps.RecipeFit == nil {
-			return true
+			return true, ""
 		}
 		return s.deps.RecipeFit(m.Offer.Recipe)
 	}
 	cands, err := choose(model, members, active, fitFor, func(ps []fleet.Peer) map[string]map[string]bool {
 		return s.peerActive(ctx, ps)
-	}, func(ms []fleet.Target) ([]fleet.Target, error) { return s.dropDownPeers(ctx, ms) }, needsOf(rb.object()))
-	return cands, model, step, err
+	}, func(ms []fleet.Target) ([]fleet.Target, error) { return s.dropDownPeers(ctx, ms, rec) }, in.needs, rec)
+	return cands, model, step, &poolSeen{images: in.needs.images, held: active}, err
 }
 
 // choose orders the members of pool a request with needs n may go to (ADR 0012). Members without vision drop out of
@@ -122,17 +179,25 @@ func (s *Server) resolve(ctx context.Context, client clients.Client, model strin
 // contested drops out when any member fits: the start path refuses the others with the cause. Members on a peer with
 // a lost or unusable card are dropped by dropDown (nil keeps them), and only when the member holding this Host's card
 // does not take the request: a peer's /status is not asked for a request that needs no peer. When that leaves no
-// member, the Pool fails with the error dropDown gives (deploy.ErrGPULost or deploy.ErrGPUUnusable).
-func choose(pool string, members []fleet.Target, active string, fitFor func(fleet.Target) bool, peerActive func([]fleet.Peer) map[string]map[string]bool,
-	dropDown func([]fleet.Target) ([]fleet.Target, error), n needs) ([]candidate, error) {
+// member, the Pool fails with the error dropDown gives (deploy.ErrGPULost or deploy.ErrGPUUnusable). rec, if not nil,
+// is written the Checks of the tests applied.
+func choose(pool string, members []fleet.Target, active string, fitFor func(fleet.Target) (bool, string), peerActive func([]fleet.Peer) map[string]map[string]bool,
+	dropDown func([]fleet.Target) ([]fleet.Target, error), n needs, rec *recorder) ([]candidate, error) {
 	if !slices.ContainsFunc(members, func(m fleet.Target) bool { return m.Peer != nil }) {
-		return rank(pool, members, active, fitFor, nil, n)
+		return rank(pool, members, active, fitFor, nil, n, rec)
 	}
 	// With no peer asked, the member holding this Host's card either serves, or the peers matter: then they are
 	// checked for lost cards, and asked, before the order is final. A subset of the members never moves the request
-	// off the active member, so this first pass decides it as the second would.
-	first, err := rank(pool, members, active, fitFor, nil, n)
+	// off the active member, so this first pass decides it as the second would. Its Checks stand only if it decides.
+	var firstRec *recorder
+	if rec.on() {
+		firstRec = &recorder{}
+	}
+	first, err := rank(pool, members, active, fitFor, nil, n, firstRec)
 	if err != nil || (first[0].target.Peer == nil && first[0].target.Offer.Recipe.ID == active) {
+		if rec.on() {
+			rec.checks = append(rec.checks, firstRec.checks...)
+		}
 		return first, err
 	}
 	if dropDown != nil {
@@ -141,15 +206,16 @@ func choose(pool string, members []fleet.Target, active string, fitFor func(flee
 			return nil, fmt.Errorf("pool %q: %w", pool, why)
 		}
 	}
-	return rank(pool, members, active, fitFor, peerActive, n)
+	return rank(pool, members, active, fitFor, peerActive, n, rec)
 }
 
 // rank is choose's order of members, with peerActive asked only when no member here holds the card (nil: no peer holds
 // one).
-func rank(pool string, members []fleet.Target, active string, fitFor func(fleet.Target) bool, peerActive func([]fleet.Peer) map[string]map[string]bool,
-	n needs) ([]candidate, error) {
+func rank(pool string, members []fleet.Target, active string, fitFor func(fleet.Target) (bool, string), peerActive func([]fleet.Peer) map[string]map[string]bool,
+	n needs, rec *recorder) ([]candidate, error) {
+	rec.vision(members, n)
 	seeing := members
-	if n.image {
+	if n.images > 0 {
 		seeing = slices.DeleteFunc(slices.Clone(members), func(m fleet.Target) bool { return !m.Offer.Launch.Vision })
 		if len(seeing) == 0 {
 			return nil, fmt.Errorf("pool %q: no member %w", pool, errNoVision)
@@ -159,11 +225,14 @@ func rank(pool string, members []fleet.Target, active string, fitFor func(fleet.
 		return m.Offer.Launch.Ctx != 0 && m.Offer.Launch.Ctx < n.tokens
 	})
 	wide := len(fits) == 0
+	widest := 0
 	if wide {
 		most := slices.MaxFunc(seeing, func(a, b fleet.Target) int { return cmp.Compare(a.Offer.Launch.Ctx, b.Offer.Launch.Ctx) })
-		fits = slices.DeleteFunc(slices.Clone(seeing), func(m fleet.Target) bool { return m.Offer.Launch.Ctx != most.Offer.Launch.Ctx })
+		widest = most.Offer.Launch.Ctx
+		fits = slices.DeleteFunc(slices.Clone(seeing), func(m fleet.Target) bool { return m.Offer.Launch.Ctx != widest })
 	}
-	cands := order(fits, active, fitFor, peerActive)
+	rec.context(members, n, func(m fleet.Target) bool { return n.images == 0 || m.Offer.Launch.Vision }, wide, widest)
+	cands := order(fits, active, fitFor, peerActive, rec)
 	if wide {
 		for i := range cands {
 			cands[i].reason = poolContext
@@ -173,19 +242,34 @@ func rank(pool string, members []fleet.Target, active string, fitFor func(fleet.
 }
 
 // order is rank's order of fits, the members that can take the request.
-func order(fits []fleet.Target, active string, fitFor func(fleet.Target) bool, peerActive func([]fleet.Peer) map[string]map[string]bool) []candidate {
+func order(fits []fleet.Target, active string, fitFor func(fleet.Target) (bool, string), peerActive func([]fleet.Peer) map[string]map[string]bool, rec *recorder) []candidate {
 	// A member whose card is contested drops out when any member fits: the start path refuses the others with the
 	// cause, and the requests that remain are the ones that can actually start.
 	var good []fleet.Target
+	var whys []string // each member's Fit, for the record only
 	for _, m := range fits {
-		if fitFor(m) {
+		ok, why := fitFor(m)
+		if ok {
 			good = append(good, m)
+		}
+		if rec.on() {
+			whys = append(whys, why)
+		}
+	}
+	if rec.on() {
+		for i, m := range fits {
+			rec.fit(m, whys[i], slices.ContainsFunc(good, func(g fleet.Target) bool { return sameMember(g, m) }), len(good) == 0)
 		}
 	}
 	if len(good) > 0 {
 		fits = good
 	}
 	if i := slices.IndexFunc(fits, func(m fleet.Target) bool { return m.Peer == nil && m.Offer.Recipe.ID == active }); i >= 0 {
+		for _, m := range fits {
+			if m.Peer != nil {
+				rec.check(checkReadyOnPeer, "Peer", m, verdictInfo, false, "not asked: a member here holds this Host's card")
+			}
+		}
 		rest := slices.Delete(slices.Clone(fits), i, i+1)
 		return append([]candidate{memberCandidate(fits[i], poolReady, false)}, loads(rest)...)
 	}
@@ -199,8 +283,14 @@ func order(fits []fleet.Target, active string, fitFor func(fleet.Target) bool, p
 	if len(remote) > 0 && peerActive != nil {
 		held := peerActive(remote)
 		for _, m := range fits {
-			if m.Peer != nil && held[m.Peer.Name][m.Offer.Recipe.ID] {
+			if m.Peer == nil {
+				continue
+			}
+			if held[m.Peer.Name][m.Offer.Recipe.ID] {
 				out = append(out, memberCandidate(m, poolReady, true))
+				rec.check(checkReadyOnPeer, "Peer", m, verdictPrefer, false, "Ready on "+m.Peer.Name)
+			} else {
+				rec.check(checkReadyOnPeer, "Peer", m, verdictInfo, false, "not Ready on "+m.Peer.Name)
 			}
 		}
 	}
@@ -317,7 +407,7 @@ func (s *Server) peerStatusCards(ctx context.Context, p fleet.Peer) (cardState, 
 // driver that does not work. It returns the members left and, for the first peer dropped, why. A peer reports a lost card
 // by PCI bus id, not by the Cookbook's card name, so one lost card takes the whole peer out: that Host needs a reboot
 // before it loads anything.
-func (s *Server) dropDownPeers(ctx context.Context, members []fleet.Target) ([]fleet.Target, error) {
+func (s *Server) dropDownPeers(ctx context.Context, members []fleet.Target, rec *recorder) ([]fleet.Target, error) {
 	down := map[string]error{}
 	var first error
 	for _, m := range members {
@@ -331,6 +421,11 @@ func (s *Server) dropDownPeers(ctx context.Context, members []fleet.Target) ([]f
 				first = cmp.Or(first, err)
 			}
 			down[m.Peer.Name] = err
+		}
+		if err := down[m.Peer.Name]; err != nil {
+			rec.check(checkHost, "Host", m, verdictFail, false, err.Error())
+		} else {
+			rec.check(checkHost, "Host", m, verdictPass, false, m.Peer.Name+"'s cards work")
 		}
 	}
 	return slices.DeleteFunc(slices.Clone(members), func(m fleet.Target) bool { return m.Peer != nil && down[m.Peer.Name] != nil }), first
@@ -413,7 +508,7 @@ var imageTypes = map[string]bool{"image_url": true, "image": true, "input_image"
 // replyKeys name the reply budget in the three APIs.
 var replyKeys = []string{"max_tokens", "max_completion_tokens", "max_output_tokens"}
 
-// needsOf reads a request body: whether any content part is an image, and its tokens estimated as the characters of
+// needsOf reads a request body: how many content parts are images, and its tokens estimated as the characters of
 // every string in it, image parts left out, over charsPerToken, plus its reply budget.
 func needsOf(body map[string]any) needs {
 	var n needs
@@ -429,7 +524,7 @@ func needsOf(body map[string]any) needs {
 			}
 		case map[string]any:
 			if t, _ := x["type"].(string); imageTypes[t] {
-				n.image = true
+				n.images++
 				return
 			}
 			for _, e := range x {
@@ -456,17 +551,21 @@ func needsOf(body map[string]any) needs {
 // stepFilter applies the Pool's step Strategy to a request: it classifies the request's shape and drops the members the
 // Cookbook's evidence says are unfit for the class, or, for a Pool in shadow, drops none. It returns the members left
 // and what it did, for the Request record.
-func (s *Server) stepFilter(cat *cookbook.Catalog, pool string, members []fleet.Target, rb *reqBody) ([]fleet.Target, *roles.StepDecision) {
-	n := needsOf(rb.object())
+func (s *Server) stepFilter(cat *cookbook.Catalog, pool string, members []fleet.Target, n needs, rec *recorder) ([]fleet.Target, *roles.StepDecision) {
 	names := make([]string, len(members))
 	for i, m := range members {
 		names[i] = m.Offer.Alias
 	}
-	keep, d := roles.Step(cat.Pools[pool], names, s.stepEvidence(cat, pool), roles.Shape{Tools: n.tools, Tokens: n.tokens})
+	ev := s.stepEvidence(cat, pool)
+	keep, d := roles.Step(cat.Pools[pool], names, ev, roles.Shape{Tools: n.tools, Tokens: n.tokens})
 	kept := make([]fleet.Target, 0, len(members))
 	for i, m := range members {
 		if keep[i] {
 			kept = append(kept, m)
+		}
+		if rec.on() {
+			_, why := ev[names[i]].Of(d.Class, cat.Pools[pool].MinVerdictsOrDefault())
+			rec.step(m, d, slices.Contains(d.Dropped, names[i]), why)
 		}
 	}
 	return kept, &d

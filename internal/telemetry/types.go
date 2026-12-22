@@ -80,6 +80,10 @@ type Request struct {
 	// PoolDropped is the members that Strategy dropped, comma-separated; "?" before them when it only recorded what it
 	// would drop (shadow), "none-fit" when it would have dropped every member and kept them all.
 	PoolDropped string `json:"pool_dropped"`
+	// Images is how many image parts the request carried and Held the recipe that held this Host's card when the Pool
+	// decided ("" for none); nil for a request that named no Pool or was recorded before the columns. Not content.
+	Images *int    `json:"-"`
+	Held   *string `json:"-"`
 	// Shared is true when more than one Deployment held the card at any point during the request (a Group, ADR 0021):
 	// its speed is not the model's own, so speeds and peaks leave it out.
 	Shared bool `json:"shared"`

@@ -47,6 +47,9 @@ func (t *Tree) Checkout(ctx context.Context, commit string) error {
 
 // Run runs command with sh -c in the tree. Its error says how it failed and its last output.
 func (t *Tree) Run(ctx context.Context, command string) error {
+	if command == "" {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, t.Timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "-c", command)
@@ -82,6 +85,7 @@ func (t *Tree) ApplyPatch(ctx context.Context, patch string) error {
 type Commands struct {
 	Build string // run at every parent; a failure drops the Exercise. Empty: no build step
 	Test  string // the check's command; empty: detected from the test files, else none
+	Setup string // run after each checkout, before the build; becomes the Exercise's Setup
 }
 
 // DetectBuild is the build command of the tree at its current checkout: go build for a Go module, else none.
@@ -135,9 +139,16 @@ func (t *Tree) Verify(ctx context.Context, c Candidate, cmds Commands) (Outcome,
 		id = c.Merge[:12]
 	}
 	x := Exercise{ID: id, Repo: c.Repo, Parent: c.Parent, Merge: c.Merge, Kind: c.Kind, Source: c.Source,
-		Instructions: c.Instructions, Reference: c.Reference, Files: c.Files, Lines: c.Lines, Graded: GradedJudge}
+		Instructions: c.Instructions, Reference: c.Reference, Files: c.Files, Lines: c.Lines, Graded: GradedJudge,
+		Setup: cmds.Setup}
 	if err := t.Checkout(ctx, c.Parent); err != nil {
 		return Outcome{}, err
+	}
+	if err := t.Run(ctx, cmds.Setup); err != nil {
+		if ctx.Err() != nil {
+			return Outcome{}, ctx.Err()
+		}
+		return Outcome{Drop: "has a setup that fails at the parent"}, nil
 	}
 	build := cmds.Build
 	if build == "" {
@@ -172,6 +183,12 @@ func (t *Tree) Verify(ctx context.Context, c Candidate, cmds Commands) (Outcome,
 	}
 	if err := t.Checkout(ctx, c.Merge); err != nil {
 		return Outcome{}, err
+	}
+	if err := t.Run(ctx, cmds.Setup); err != nil {
+		if ctx.Err() != nil {
+			return Outcome{}, ctx.Err()
+		}
+		return Outcome{Exercise: x, Note: "setup fails at the merge", Built: built}, nil
 	}
 	if build != "" { // the checkout cleaned what the build set up
 		if err := t.Run(ctx, build); err != nil {

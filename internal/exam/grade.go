@@ -208,6 +208,13 @@ func RunCheck(ctx context.Context, x Exercise, diff string, timeout time.Duratio
 	if err := shallowClone(ctx, x.Repo.Path, x.Parent, work); err != nil {
 		return CheckResult{}, err
 	}
+	env := denyNetwork(baseEnv(home), "127.0.0.1")
+	if err := runSetup(ctx, work, env, x.Setup); err != nil {
+		if ctx.Err() != nil {
+			return CheckResult{}, ctx.Err()
+		}
+		return CheckResult{}, fmt.Errorf("exercise %s: %w", x.ID, err)
+	}
 	if err := applyPatch(ctx, work, diff, x.Check.Files); err != nil {
 		if ctx.Err() != nil {
 			return CheckResult{}, ctx.Err()
@@ -223,7 +230,7 @@ func RunCheck(ctx context.Context, x Exercise, diff string, timeout time.Duratio
 	defer cancel()
 	cmd := exec.Command("sh", "-c", x.Check.Command)
 	cmd.Dir = work
-	cmd.Env = denyNetwork(baseEnv(home), "127.0.0.1")
+	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var out tail
 	cmd.Stdout, cmd.Stderr = &out, &out

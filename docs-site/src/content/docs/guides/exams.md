@@ -143,7 +143,9 @@ point (`--repo PATH` is the repository, the current directory by default):
 
 `--check COMMAND` is how an Exercise is graded by tests: with it, the check must **fail at the start (with the reference's
 test files applied) and pass at the reference**, so it needs a reference commit; `{files}` stands for the reference's
-test files. `--build COMMAND` must pass at the start (`go build ./...` for a Go module by default). When the check does
+test files. `--build COMMAND` must pass at the start (`go build ./...` for a Go module by default). `--setup COMMAND` runs in
+each fresh clone before an Attempt and before its check, with the network off, and after each checkout of the verification:
+a repo whose dependencies git does not hold (a `node_modules`) needs it, or the model could not run the tests. When the check does
 not hold, or there is none and the reference changed no test, a judge grades the Exercise and the command says so and
 why. It prints what it verified. `--kind fix|feature|refactor|docs` replaces the guessed kind.
 

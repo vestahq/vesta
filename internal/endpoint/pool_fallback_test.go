@@ -128,21 +128,21 @@ func TestFleetPoolAsksPeerStatusWhenNoMemberHereHoldsTheCard(t *testing.T) {
 
 func TestChooseDropsLostPeersOnlyWhenTheActiveMemberHereDoesNotServe(t *testing.T) {
 	members := []fleet.Target{member("a", 65_536, ""), member("b", 65_536, "vicuna")}
-	all := func(fleet.Target) bool { return true }
+	all := func(fleet.Target) (bool, string) { return true, "" }
 	var asked int
 	lost := func(ms []fleet.Target) ([]fleet.Target, error) {
 		asked++
 		return slices.DeleteFunc(slices.Clone(ms), func(m fleet.Target) bool { return m.Peer != nil }), deploy.ErrGPULost
 	}
-	if _, err := choose("auto", members, "a", all, nil, lost, needs{}); err != nil || asked != 0 {
+	if _, err := choose("auto", members, "a", all, nil, lost, needs{}, nil); err != nil || asked != 0 {
 		t.Fatalf("err %v, lost cards read %d times, want 0 with the active member here serving", err, asked)
 	}
-	cands, err := choose("auto", members, "", all, nil, lost, needs{})
+	cands, err := choose("auto", members, "", all, nil, lost, needs{}, nil)
 	if err != nil || asked != 1 || !slices.Equal(got(cands), []string{"a@ first"}) {
 		t.Fatalf("err %v, read %d, candidates %q; want the peer dropped, a to load", err, asked, got(cands))
 	}
 	onlyPeer := []fleet.Target{member("b", 65_536, "vicuna")}
-	if _, err := choose("auto", onlyPeer, "a", all, nil, lost, needs{}); !errors.Is(err, deploy.ErrGPULost) {
+	if _, err := choose("auto", onlyPeer, "a", all, nil, lost, needs{}, nil); !errors.Is(err, deploy.ErrGPULost) {
 		t.Fatalf("err %v, want ErrGPULost when every member's peer lost a card", err)
 	}
 }

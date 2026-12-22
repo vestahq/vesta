@@ -231,3 +231,55 @@ func TestPoolStepUseCountsReroutedRequestsAndTheirOutcomes(t *testing.T) {
 		t.Fatalf("PoolStepUse = %+v, want %+v", got, want)
 	}
 }
+
+func TestPoolRecentCarriesTheShapeAndReadsAnOlderRowAsUnknown(t *testing.T) {
+	st := openTestStore(t)
+	now := time.Now().Truncate(time.Millisecond)
+	two, none := 2, ""
+	if err := st.AddRequest(Request{At: now, Host: "h", Recipe: "a", Pool: "auto", PoolReason: "ready", RequestID: "r1",
+		PromptTokens: 900, Effort: "high", PoolClass: "tool-long", Images: &two, Held: &none}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddRequest(Request{At: now.Add(-time.Minute), Host: "h", Recipe: "a", Pool: "auto", PoolReason: "ready"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.PoolRecent("h", "auto", now.Add(-time.Hour), 5)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("PoolRecent = %+v, %v", got, err)
+	}
+	a := got[0]
+	if a.RequestID != "r1" || a.PromptTokens != 900 || a.Effort != "high" || a.Class != "tool-long" ||
+		a.Images == nil || *a.Images != 2 || a.Held == nil || *a.Held != "" {
+		t.Fatalf("recorded shape = %+v", a)
+	}
+	if got[1].Images != nil || got[1].Held != nil {
+		t.Fatalf("a row with no shape reads images %v held %v, want nil", got[1].Images, got[1].Held)
+	}
+}
+
+func TestOpenAddsTheShapeColumnsToAnOlderRequestsTable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "telemetry.db")
+	old, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range schema {
+		if _, err := old.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := old.Exec(`INSERT INTO requests (at, host, deployment, recipe, client, api, status, outcome, prompt_tokens,
+		cached_tokens, output_tokens, ttft_ms, duration_ms, prefill_tps, decode_tps, draft_offered, draft_accepted, effort)
+		VALUES (5000, 'h', 'd', 'a', 'omp', 'chat', 200, 'ok', 1, 0, 1, 1, 1, 1, 1, 0, 0, '')`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if n := count(t, st, `SELECT COUNT(*) FROM requests WHERE images IS NULL AND held IS NULL`); n != 1 {
+		t.Fatalf("the older row has images and held NULL %d times, want 1", n)
+	}
+}

@@ -318,3 +318,19 @@ echo '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","c
 		t.Fatalf("err %v", err)
 	}
 }
+
+func TestRunCheckRunsTheExercisesSetup(t *testing.T) {
+	x, _ := gradeFixture(t)
+	x.Check.Command = "test -f setup.done && grep -q two a.txt"
+	if res, err := RunCheck(context.Background(), x, twoDiff, time.Minute); err != nil || res.Passed {
+		t.Fatalf("without the setup the check cannot pass: %+v, %v", res, err)
+	}
+	x.Setup = "touch setup.done"
+	if res, err := RunCheck(context.Background(), x, twoDiff, time.Minute); err != nil || !res.Passed {
+		t.Fatalf("with the setup: %+v, %v", res, err)
+	}
+	x.Setup = "exit 4"
+	if _, err := RunCheck(context.Background(), x, twoDiff, time.Minute); err == nil || !strings.Contains(err.Error(), x.ID) {
+		t.Fatalf("a failing setup is an error naming the Exercise: %v", err)
+	}
+}
