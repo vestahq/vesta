@@ -202,7 +202,7 @@ func (c *Catalog) checkPools(byID map[string]Recipe) []error {
 			}
 			seen[m.String()] = true
 			if m.Alias == "" {
-				if msg := c.checkProviderMember(m); msg != "" {
+				if msg := c.CheckProviderMember(m); msg != "" {
 					bad("member %q %s", m.String(), msg)
 				}
 				continue
@@ -240,8 +240,8 @@ func (c *Catalog) checkPools(byID map[string]Recipe) []error {
 	return errs
 }
 
-// checkProviderMember says what is wrong with a Provider member, "" for nothing.
-func (c *Catalog) checkProviderMember(m PoolMember) string {
+// CheckProviderMember says what is wrong with a Provider member, "" for nothing.
+func (c *Catalog) CheckProviderMember(m PoolMember) string {
 	if m.Plan == "" || m.Model == "" {
 		return "needs a plan and a model"
 	}

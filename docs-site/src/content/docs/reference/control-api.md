@@ -141,9 +141,12 @@ running}`. A failed gate is a 200 with `passed: false`; the CLI turns that into 
 {
   "host": "alpaca", "now": "…", "window": "24h",
   "deployment": null, "sample": null, "claims": [], "held": false, "gpu_lost": [], "gpu_unusable": "",
-  "memory": {"kind": "dedicated", "label": "VRAM"}, "aliases": ["inkling"], "speeds": {"<recipe id>": {}}, "plans": [], "catalog_error": null
+  "memory": {"kind": "dedicated", "label": "VRAM"}, "aliases": ["inkling"], "speeds": {"<recipe id>": {}}, "plans": [], "catalog_error": null, "cookbook_head": "a1b2c3d…"
 }
 ```
+
+`cookbook_head` is the commit this Host's Cookbook is on (`""` on a Host that does not write it): after a Pool edit, comparing
+it across the Hosts shows which have the change.
 
 `vram_users` is who holds the card memory now, from `nvidia-smi`'s process table, graphics clients such as a desktop shell
 included: `{others, rest, rest_count, vesta}`. `others` are the processes that are not a Deployment's engine (or a child of
@@ -160,7 +163,7 @@ two minutes); `speeds` is keyed by recipe id; `plans` is `GET /plans?fleet=1`'s.
 
 ### `GET /pools`
 
-`?since=WINDOW` (default `30d`), `?fleet=1` for the Fleet. Replies `{window, pools, unreachable}`; each Pool is
+`?since=WINDOW` (default `30d`), `?fleet=1` for the Fleet. Replies `{window, pools, unreachable, cookbook}`; each Pool is
 `{name, members, avoidable, advice, reserve, roles, kept, clients, recent, step, proposal}` and each member `{alias, plan, host, recipe,
 cannot_start, vision, ctx, decode_tps, requests, loads, calls, tokens, duration_ms, signals, now, checks, holders,
 exams}`. `exams` is, for each Role of this Pool that an Exam covers, `{harness, role, exam, status, why}`: `status` is
@@ -192,6 +195,20 @@ request recorded before they were kept or served through a peer. None of it is c
 `shadow`, `evidence` is, per member and class, `fit`, `unfit` or `unknown`, and `classes` has, per class that saw a
 request, `{class, requests, rerouted, ok, errors, cancelled, rerouted_ok, rerouted_errors, rerouted_cancelled}`.
 `proposal` is the order of members the saved Auditions and Exams favour, when it differs from the Pool's.
+
+`cookbook` is this Host's own Cookbook as an edit starts from it, whatever `?fleet=1` says: `{head, pools_base, dirty}`. `head` is
+the commit the Cookbook is on, `pools_base` the hash of each Pool's entry in `vesta/pools.json` as the file holds it (the
+`base` `POST /pools/edit` wants; a Registry's Pool has none) and `dirty` whether that file has uncommitted changes. It is `null`
+on a Host that does not write its Cookbook.
+
+### `GET /pools/candidates`
+
+`?pool=NAME` (required; 400 without it, 404 for a Pool this Host's Catalog does not hold, a Registry's included) lists what the
+Pool's editor may add, from this Host's Catalog. Replies `{aliases, models}`. Each Alias is `{alias, host, capability, vision,
+ctx, can_add, why}` with `capability` `chat`, `image`, `transcribe` or `""`; each Provider model is `{plan, model, holders,
+can_add, why}`, `holders` being the Harnesses that hold the Plan. `can_add` is false, and `why` says so, for a member the Pool
+already lists, an Alias of another Capability than the Pool's Alias members, and a model of a Plan Vesta cannot serve (it has a
+key). It changes nothing.
 
 ### `POST /pools/order`
 
