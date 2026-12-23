@@ -102,7 +102,7 @@ func TestDeleteClientRemovesItOr404(t *testing.T) {
 
 	rr := httptest.NewRecorder()
 	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodDelete, "/clients/deck", nil))
-	if rr.Code != http.StatusOK || strings.TrimSpace(rr.Body.String()) != `{"named_in":[],"removed":"deck"}` {
+	if rr.Code != http.StatusOK || strings.TrimSpace(rr.Body.String()) != `{"named_in":[],"peers":[],"removed":"deck"}` {
 		t.Fatalf("first DELETE = %d %s, want 200 with no files named", rr.Code, rr.Body.String())
 	}
 	rr = httptest.NewRecorder()

@@ -54,6 +54,10 @@ var browserRoutes = map[string]bool{
 var peerOnlyRoutes = map[string]bool{
 	"POST /auditions/import": true,
 	"DELETE /install":        true,
+	// A browser paired on one Host is paired on the others through these (ADR 0023): the Host it is paired with asks
+	// the peer for a code to hand the browser, and tells every peer to remove a web client it removed.
+	"POST /ui/handoff": true,
+	"POST /ui/revoke":  true,
 }
 
 // UIRoute reports whether the web UI may call method on path, a control route without any prefix.

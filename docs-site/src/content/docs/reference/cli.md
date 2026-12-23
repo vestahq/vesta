@@ -329,7 +329,7 @@ vesta clients check
 | Subcommand | What it does |
 | --- | --- |
 | `add NAME --harness H` | registers a Client and its key, written to `~/.config/vesta/keys/NAME.key`; prints the token once (and `--json` has it as `token`). `other` gets a key only. `web` Clients are made by `ui pair`, `peer` ones by `host add`; `add` refuses both |
-| `rm NAME` | removes the Client; its key stops working at once. Harness files that still name its key are listed (`named_in`); they are not rewritten |
+| `rm NAME` | removes the Client; its key stops working at once. Harness files that still name its key are listed (`named_in`); they are not rewritten. A `web` Client (a paired browser) is removed on every peer of the Fleet too, and the command lists each peer that had it and each it could not ask, with the command to run there (`--json` has them as `peers`, `{host, removed, error}` each); a Client of any other Harness is removed on this Host only |
 | `sync` | writes each Harness's config (omp, Claude Code, OpenCode, Pi, Codex, Hermes) |
 | `check` | reports where the configs differ and whether the default alias and each Harness's Vesta model is served; findings are grouped by Client |
 
@@ -423,8 +423,10 @@ vesta ui pair NAME
 Prints a pairing URL (one per reachable listen address, a tailnet or LAN address before a loopback one) and a QR code for
 a browser. When `listen` holds no address another device reaches, it says so and names the `ssh -L` tunnel. Open the URL
 within 10 minutes; the code works once. The device then holds a `web` Client cookie, valid for a year. Pairing the same name replaces its
-cookie; `vesta clients rm NAME` revokes it within about 2 seconds. `--json` prints `{name, urls, expires, loopback_only}`. See
-[Web UI](/docs/guides/web-ui/).
+cookie; `vesta clients rm NAME` revokes it within about 2 seconds, on every Host of the Fleet. A browser that is not paired
+shows this command, with a free name, on its page; opened on the Host itself the page can also pair it without the
+command. A browser paired with one Host is handed to the others from the page, without the command. `--json` prints
+`{name, urls, expires, loopback_only}`. See [Web UI](/docs/guides/web-ui/).
 
 ### `vesta peer`
 

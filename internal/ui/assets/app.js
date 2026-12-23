@@ -16,6 +16,7 @@ import { initFleet, showFleet, hideFleet, pauseFleet, resumeFleet, setFleetWindo
 import { STALE_SECONDS, createHold, mergeCursor, quietSeconds, resumeFrom, rowsCursor, staleStep } from "./liveness.js";
 import { initStart, loadStart, setStartHost, startModels } from "./getstarted.js";
 import { initContours } from "./contours.js";
+import { handoffOf, initPairing, paintPair } from "./pairing.js";
 import { initTheme } from "./theme.js";
 
 const WINDOWS = ["1h", "24h", "7d"];
@@ -184,13 +185,28 @@ function setLive(kind, text) {
   $("live-text").textContent = text;
 }
 
-// showPair shows the pairing page: message is the result (what happened), and the instruction below it appears unless
-// a pairing is under way.
+// showPair shows the pairing page: message is the result (what happened), and what can be done about it (pairing.js)
+// appears below it unless a pairing is under way.
 function showPair(message, pending = false) {
   $("pair-msg").textContent = message;
-  $("pair-hint").hidden = pending;
+  $("pair-body").hidden = true;
   $("pair-view").hidden = false;
   $("app-view").hidden = true;
+  if (!pending) paintPair();
+}
+
+// handOff asks this Host, which the browser is paired with, to pair it with peer too, and goes to the peer's pairing
+// link. It reports why it could not on the pairing page.
+async function handOff(peer) {
+  showPair(`Pairing this browser with ${peer}…`, true);
+  try {
+    const reply = await post("/handoff", { host: peer });
+    location.assign(reply.url);
+  } catch (err) {
+    showPair(err instanceof ApiError && err.status === 401
+      ? `This browser is not paired with this Host either, so it cannot be handed to ${peer}.`
+      : `Could not pair this browser with ${peer}: ${err.message}.`);
+  }
 }
 
 function showApp() {
@@ -823,6 +839,7 @@ async function start() {
   initContours();
   initTheme({ changed: () => { restyleCharts(); restyleFleet(); } });
   initToast();
+  initPairing({ notify, fail, paired: boot });
   new MutationObserver(announceLive).observe($("live-text"), { childList: true, characterData: true, subtree: true });
   initSidebar({ notify, fail });
   initCharts();
@@ -855,6 +872,7 @@ async function start() {
   setInterval(tickLive, 1000);
   setInterval(pollHosts, HOSTS_MS);
 
+  const handoff = handoffOf(location.hash);
   const { code, ...nav } = parseHash(location.hash);
   setModelsNav(nav);
   setPoolsNav(nav);
@@ -868,6 +886,11 @@ async function start() {
       showPair(`Pairing failed: ${err.message}.`);
       return;
     }
+  }
+  if (handoff && !code) {
+    history.replaceState(null, "", "/ui/");
+    await handOff(handoff);
+    return;
   }
   await boot();
 }

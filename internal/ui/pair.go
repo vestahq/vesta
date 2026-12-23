@@ -21,11 +21,20 @@ var pairReadTimeout = 10 * time.Second
 // errOtherHarness marks a pairing whose name belongs to a client of another harness.
 var errOtherHarness = errors.New("name belongs to a client of another harness")
 
+// pairAPI is /ui/api/pair: GET says who this Host is, POST trades a code.
+func (h *handler) pairAPI(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		h.apiPairInfo(w, r)
+		return
+	}
+	h.apiPair(w, r)
+}
+
 // apiPair is POST /ui/api/pair. It trades a pairing code for the vesta_ui cookie. It needs no cookie, but it does
 // need the CSRF header.
 func (h *handler) apiPair(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
+		w.Header().Set("Allow", "GET, POST")
 		httpjson.Error(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
@@ -52,17 +61,16 @@ func (h *handler) apiPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token, err := h.pair(name)
-	switch {
-	case errors.Is(err, errOtherHarness):
-		httpjson.Error(w, http.StatusConflict, err.Error())
-		return
-	case errors.Is(err, clients.ErrInvalid):
-		httpjson.Error(w, http.StatusBadRequest, err.Error())
-		return
-	case err != nil:
-		httpjson.Error(w, http.StatusInternalServerError, err.Error())
+	if err != nil {
+		pairError(w, err)
 		return
 	}
+	setSession(w, token)
+	httpjson.Write(w, http.StatusOK, map[string]string{"name": name})
+}
+
+// setSession gives the browser the cookie that holds a web client's token, for a year.
+func setSession(w http.ResponseWriter, token string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     cookieName,
 		Value:    token,
@@ -71,8 +79,18 @@ func (h *handler) apiPair(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 	})
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"name": name})
+}
+
+// pairError replies with the status a failed pair deserves.
+func pairError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errOtherHarness):
+		httpjson.Error(w, http.StatusConflict, err.Error())
+	case errors.Is(err, clients.ErrInvalid):
+		httpjson.Error(w, http.StatusBadRequest, err.Error())
+	default:
+		httpjson.Error(w, http.StatusInternalServerError, err.Error())
+	}
 }
 
 // pair makes name a web client and returns its token. A web client of that name is replaced, so re-pairing a

@@ -90,7 +90,7 @@ func TestPairNeedsCSRFHeaderAndValidBody(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"code": code})
 	mustStatus(t, u.do(http.MethodPost, "/ui/api/pair", string(body), nil), http.StatusForbidden)
 	mustStatus(t, u.do(http.MethodPost, "/ui/api/pair", "not json", map[string]string{"X-Vesta-UI": "1"}), http.StatusBadRequest)
-	mustStatus(t, u.do(http.MethodGet, "/ui/api/pair", "", nil), http.StatusMethodNotAllowed)
+	mustStatus(t, u.do(http.MethodPut, "/ui/api/pair", "", nil), http.StatusMethodNotAllowed)
 	if name, ok := u.codes.Consume(code); !ok || name != "deck" {
 		t.Fatal("a refused request consumed the code")
 	}

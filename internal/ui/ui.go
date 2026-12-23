@@ -45,7 +45,10 @@ func Handler(d Deps) http.Handler {
 	h := &handler{d: d, peers: newPeers()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ui/pair", h.page)
-	mux.HandleFunc("/ui/api/pair", h.apiPair)
+	mux.HandleFunc("/ui/api/pair", h.pairAPI)
+	mux.HandleFunc("/ui/api/pair/local", h.apiPairLocal)
+	mux.HandleFunc("/ui/api/pair/link", h.apiPairLink)
+	mux.HandleFunc("/ui/api/handoff", h.apiHandoff)
 	mux.HandleFunc("/ui/api/hosts", h.hosts)
 	mux.HandleFunc("/ui/api/hosts/", h.hostAPI)
 	mux.HandleFunc("/ui/api/", h.api)
