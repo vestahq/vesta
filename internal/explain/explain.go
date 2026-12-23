@@ -168,14 +168,16 @@ const (
 
 // Member is one member of the Pool, in the Pool's order, with every check made of it.
 type Member struct {
-	Member    string  `json:"member"`
-	Kind      string  `json:"kind"`
-	Host      string  `json:"host,omitempty"`
-	Recipe    string  `json:"recipe,omitempty"`
-	Plan      string  `json:"plan,omitempty"`
-	Standing  string  `json:"standing"`
-	DroppedBy string  `json:"dropped_by,omitempty"` // the id of the first check that dropped it
-	Checks    []Check `json:"checks"`
+	Member string `json:"member"`
+	Kind   string `json:"kind"`
+	Host   string `json:"host,omitempty"`
+	Recipe string `json:"recipe,omitempty"`
+	// Group is the recipe IDs of the other members of its Group, loaded with it; none for a member in no Group.
+	Group     []string `json:"group,omitempty"`
+	Plan      string   `json:"plan,omitempty"`
+	Standing  string   `json:"standing"`
+	DroppedBy string   `json:"dropped_by,omitempty"` // the id of the first check that dropped it
+	Checks    []Check  `json:"checks"`
 }
 
 // The verdicts of a check.

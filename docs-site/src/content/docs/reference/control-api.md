@@ -306,8 +306,8 @@ The reply is `{host, at, pool, kind, scope, needs, unused, endpoint, choice, mem
   `{status, text}` or `null`.
 - `choice` is present with a Role: `{harness, role, member, model, why, skipped, class, step_dropped}`. It may be a Provider
   member, which the endpoint never answers with.
-- `members` are in the Pool's order, each `{member, kind, host, recipe, plan, standing, dropped_by, checks}`. `kind` is `alias` or
-  `provider`; `standing` is `winner`, `next`, `standby`, `dropped` or `kept` (a Provider member its Plan keeps);
+- `members` are in the Pool's order, each `{member, kind, host, recipe, group, plan, standing, dropped_by, checks}`. `kind` is `alias` or
+  `provider`; `group` lists the recipes loaded with an Alias member, those of its Group (absent for a member in none); `standing` is `winner`, `next`, `standby`, `dropped` or `kept` (a Provider member its Plan keeps);
   `dropped_by` is the id of the first check that dropped it. A check is `{id, strategy, verdict, needs_request, why,
   source}`: `verdict` is `pass`, `fail`, `prefer` (the member goes first), `info` (it does not decide here) or
   `unknown` (only another Host can say); `source` names the peer that said it. Every check is evaluated, so a member
