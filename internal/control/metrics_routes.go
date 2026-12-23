@@ -52,6 +52,8 @@ type MetricsReply struct {
 	CatalogError *cookbook.Refusal `json:"catalog_error"`
 	// CookbookPull is why the Cookbook could not be pulled (pull_cookbook); null when it can or is not pulled.
 	CookbookPull *cookbook.PullProblem `json:"cookbook_pull"`
+	// CookbookHead is the commit this Host's Cookbook is on; "" when it is not a git checkout this Host can read.
+	CookbookHead string `json:"cookbook_head"`
 }
 
 // metricsRoute serves GET /metrics.
@@ -93,6 +95,9 @@ func metrics(ctx context.Context, d Deps, window string, since time.Time) (Metri
 
 		CatalogError: d.Catalog.Refusal(),
 		CookbookPull: d.Catalog.PullProblem(),
+	}
+	if d.Drafts != nil {
+		reply.CookbookHead, _ = d.Drafts.Head(ctx)
 	}
 	if active, ok := d.Manager.Active(); ok {
 		st := active

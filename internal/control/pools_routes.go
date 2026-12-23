@@ -39,6 +39,17 @@ type PoolsReply struct {
 	Window      string       `json:"window"` // as asked, e.g. "7d"
 	Pools       []PoolReport `json:"pools"`
 	Unreachable []Unreached  `json:"unreachable"` // each with the reason from peerapi.Error
+	// Cookbook is this Host's Cookbook as the editor starts from it; null when the Host does not write its Cookbook.
+	Cookbook *CookbookBlock `json:"cookbook"`
+}
+
+// CookbookBlock is the state of this Host's Cookbook a Pool edit starts from: its HEAD, the hash of each Pool's entry in
+// vesta/pools.json as the file holds it (POST /pools/edit's base; a Registry's Pool has none), and whether that file has
+// uncommitted changes.
+type CookbookBlock struct {
+	Head      string            `json:"head"`
+	PoolsBase map[string]string `json:"pools_base"`
+	Dirty     bool              `json:"dirty"`
 }
 
 // PoolReport is one Pool: its members in order, what each did over the window, the switches it would have avoided,
@@ -151,6 +162,7 @@ type MemberExam struct {
 // (ParseWindow); it is passed on to the peers.
 func poolsRoutes(mux *http.ServeMux, d Deps) {
 	mux.HandleFunc("GET /pools", poolsRoute(d))
+	mux.HandleFunc("GET /pools/candidates", poolsCandidatesRoute(d))
 	mux.HandleFunc("POST /pools/order", poolsOrderRoute(d))
 	mux.HandleFunc("POST /pools/edit", poolsEditRoute(d))
 }
@@ -170,7 +182,7 @@ func poolsRoute(d Deps) http.HandlerFunc {
 			return
 		}
 		if !fleetWide {
-			httpjson.Write(w, http.StatusOK, PoolsReply{Window: window, Pools: local, Unreachable: []Unreached{}})
+			httpjson.Write(w, http.StatusOK, PoolsReply{Window: window, Pools: local, Unreachable: []Unreached{}, Cookbook: cookbookBlock(r.Context(), d)})
 			return
 		}
 		peers := d.Fleet.Peers()
@@ -181,7 +193,7 @@ func poolsRoute(d Deps) http.HandlerFunc {
 			wg.Go(func() { replies[i], failures[i] = peerPools(r.Context(), d, p, window) })
 		}
 		wg.Wait()
-		reply := PoolsReply{Window: window, Unreachable: []Unreached{}}
+		reply := PoolsReply{Window: window, Unreachable: []Unreached{}, Cookbook: cookbookBlock(r.Context(), d)}
 		hosts := [][]PoolReport{local}
 		for i, p := range peers {
 			if failures[i] != nil {

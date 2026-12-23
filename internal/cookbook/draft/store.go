@@ -263,6 +263,11 @@ func (s *Store) Uncommitted(ctx context.Context, rel string) (dirty bool, diff s
 	return true, diff, nil
 }
 
+// Head is the commit the Cookbook's checkout is on, in full.
+func (s *Store) Head(ctx context.Context) (string, error) {
+	return s.gitOut(ctx, "rev-parse", "HEAD")
+}
+
 // commitFile is Commit without the push: it returns "" when the file already holds data.
 func (s *Store) commitFile(ctx context.Context, rel string, data []byte, msg string) (string, error) {
 	s.mu.Lock()
