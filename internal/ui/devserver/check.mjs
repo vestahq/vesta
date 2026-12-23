@@ -808,6 +808,31 @@ try {
     "a Pool whose Roles no Exam covers shows no Exam status");
   check((await page.locator("#pool-default .advice li", { hasText: "glimmer solves 74 %" }).filter({ hasText: "add as last member of pool default" }).count()) === 1,
     "a Pool's advice says which candidate with a passing Exam report to add");
+  // Recent requests under a graph: replaying one lights the path it would take now and says Then vs now.
+  await page.click('[data-view="pools"]');
+  await page.locator("#pool-auto .pg-req").first().waitFor({ timeout: 15000 });
+  const replayed = async (name) => {
+    await page.locator("#pool-auto .pg-req", { hasText: name }).click();
+    await page.locator("#pool-auto .pg-vs-in[data-same]").waitFor({ timeout: 15000 });
+    await page.waitForFunction(() => document.querySelectorAll("#pool-auto .pg-vs-col").length === 2, null, { timeout: 15000 });
+  };
+  check((await page.locator("#pool-auto .pg-req").count()) >= 4 && (await page.locator("#pool-auto .pg-vs-in").count()) === 0,
+    "a Pool's graph is followed by a strip of its recent requests and no Then vs now until one is chosen");
+  await replayed("12k");
+  check((await page.locator("#pool-auto .pg-vs-in").getAttribute("data-same")) === "true" &&
+      ((await page.locator("#pool-auto .pg-vs-in .pg-why").textContent()) ?? "").includes("Same member, same reason.") &&
+      (await page.locator("#pool-auto .pg-sentence").textContent())?.includes("inkling answers") &&
+      (await page.locator("#pool-auto .pg-req[aria-pressed=true]").count()) === 1 && (await page.locator("[data-preset][aria-pressed=true]").count()) === 0,
+    "replaying a request that went to the same member says nothing changed");
+  await page.locator("#pool-auto").screenshot({ path: path.join(outDir, "pools-replay-same.png") });
+  await replayed("coder-3d");
+  check((await page.locator("#pool-auto .pg-vs-in").getAttribute("data-same")) === "false" &&
+      ((await page.locator("#pool-auto .pg-vs-in .pg-why").textContent()) ?? "").includes("is not a member of auto now, so inkling answers"),
+    "replaying a request that went to a member that is gone says which member answers now and why");
+  await page.locator("#pool-auto").screenshot({ path: path.join(outDir, "pools-replay-differs.png") });
+  await page.locator("#pool-auto [data-replay-back]").click();
+  await page.waitForFunction(() => !document.querySelector("#pool-auto .pg-vs-in") && document.querySelectorAll("[data-preset][aria-pressed=true]").length === 1);
+  check(true, "Back to now clears the replay and the preset is pressed again");
   await page.click('[data-view="telemetry"]');
   await page.locator("#req-rows .poolref").first().waitFor({ timeout: 10000 });
   const chipPool = (await page.locator("#req-rows .poolref").first().textContent()) ?? "";

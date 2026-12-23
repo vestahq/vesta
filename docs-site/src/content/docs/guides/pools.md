@@ -88,6 +88,10 @@ computes from the Cookbook, the Plans' readings and the Fit; `GET /pools` carrie
 - the request it tries: *Short chat*, *Long-context coding step*, *Image request*, *omp plan* or *Claude Code sonnet*, one
   row above the Pools. It is a dry run on this Host: nothing is started, loaded or recorded, and the graph is drawn
   again when you pick another. A Role is asked only of a Pool it points at;
+- a strip of the Pool's recent requests under its graph. Choose one to replay it: its recorded size, effort and image count
+  are tried on the Pool now, the graph lights the path it would take, and *Then vs now* sets the member and reason the Pool
+  recorded (and what held the card then, when that was kept) against the member the dry run answers with, in one sentence
+  on why they differ. *Back to now* clears the replay;
 - what every check says of each member, in the node's popover, in the order they apply: *Served* (some Host of the Fleet
   serves the Alias), *Fits* (the Fit verdict on that Host), and for a Provider member *Plan held* (which Harnesses hold
   the Plan), *Ceiling*, *Quota*, *Pace*, *Surplus* and *Reserve*;

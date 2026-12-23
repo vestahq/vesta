@@ -76,13 +76,24 @@ func seedVariety(st *telemetry.Store, now time.Time, m fakeModel) error {
 		{Client: "dev-browser", Status: 499, Outcome: "cancelled", PromptTokens: 640, OutputTokens: 12},
 		{Client: "omp", Pool: "auto", PoolReason: "ready", PoolWhy: "member loaded"},
 		{Client: "omp", Pool: "auto", PoolReason: "context", Effort: "high"},
+		// Two that a replay can try again: one the Pool would send to the same member now, one to another (coder-3d is
+		// no member of auto), each with the shape recorded.
+		{Client: "omp", Pool: "auto", PoolReason: "first", PromptTokens: 12000, Images: ptr(0), Held: ptr(m.recipeID())},
+		{Client: "omp", Pool: "auto", PoolReason: "ready", PoolWhy: "member loaded", Recipe: fakeModels[1].recipeID(), PromptTokens: 9000, Images: ptr(0)},
 	}
 	for i, r := range list {
 		base := request(now.Add(-time.Duration(len(list)-i)*20*time.Second), m, i)
-		r.At, r.Host, r.Deployment, r.Recipe, r.API, r.RequestID = base.At, base.Host, base.Deployment, base.Recipe, "chat", base.RequestID
+		recipe := base.Recipe
+		if r.Recipe != "" {
+			recipe = r.Recipe
+		}
+		r.At, r.Host, r.Deployment, r.Recipe, r.API, r.RequestID = base.At, base.Host, base.Deployment, recipe, "chat", base.RequestID
 		if r.Outcome == "" {
 			r.Status, r.Outcome = 200, "ok"
-			r.PromptTokens, r.OutputTokens = base.PromptTokens, base.OutputTokens
+			if r.PromptTokens == 0 {
+				r.PromptTokens = base.PromptTokens
+			}
+			r.OutputTokens = base.OutputTokens
 			r.TTFTMS, r.DurationMS, r.PrefillTPS, r.DecodeTPS = base.TTFTMS, base.DurationMS, base.PrefillTPS, base.DecodeTPS
 		}
 		if err := st.AddRequest(r); err != nil {
@@ -164,3 +175,5 @@ func live(ctx context.Context, st *telemetry.Store, mgr *deploy.Manager) {
 		}
 	}
 }
+
+func ptr[T any](v T) *T { return &v }

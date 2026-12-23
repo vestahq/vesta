@@ -7,6 +7,7 @@ import { ApiError, get, post } from "./api.js";
 import { colorVar } from "./colors.js";
 import { compact, esc, num, stamp, unixSec } from "./format.js";
 import { graphHTML } from "./poolgraph.js";
+import { replayBody, replayKey, stripHTML, vsHTML } from "./poolreplay.js";
 import { examStatusText, examTone, poolReasonText, skipText } from "./reasons.js";
 import { clientLabel, providerName } from "./requests.js";
 
@@ -200,7 +201,7 @@ export function graphSlotHTML(pool, index, result, opts = {}) {
 
 // poolHTML is one Pool's section; focus is the Pool the URL names, confirm the Pool whose proposed order asks to be
 // written, graph the html of its graph (graphSlotHTML).
-export function poolHTML(pool, focus = "", confirm = "", graph = "") {
+export function poolHTML(pool, focus = "", confirm = "", graph = "", replay = "") {
   const roles = (pool.roles || []).length
     ? `<ul class="plain who-roles">${pool.roles.map((c) => roleHTML(c, pool.kept)).join("")}</ul>`
     : `<p class="fsub">No Role points at this Pool: no Harness takes a model from it for a Role.</p>`;
@@ -215,7 +216,7 @@ export function poolHTML(pool, focus = "", confirm = "", graph = "") {
   const id = esc(pool.name);
   return `<section class="card panel pool${focus === pool.name ? " focus" : ""}" id="pool-${id}" data-pool="${id}" aria-labelledby="pool-h-${id}">` +
     `<div class="panel-head"><h2 id="pool-h-${id}" tabindex="-1" class="mono">${id}</h2>${reserve}<span class="fsub psum">${esc(poolSummary(pool))}</span></div>` +
-    `<div class="pg-slot" data-pool="${id}">${graph}</div>` +
+    `<div class="pg-slot" data-pool="${id}">${graph}</div>${replay}` +
     `<div class="pool-grid"><div class="pool-who"><h3 class="sub-h">Sent by</h3>${roles}</div><div class="pool-who"><h3 class="sub-h">Clients, last 7 days</h3>${clients}</div></div>` +
     `${stepHTML(pool)}<h3 class="sub-h">Newest requests</h3>${recent}${advice}${orderHTML(pool, confirm === pool.name)}</section>`;
 }
@@ -230,7 +231,7 @@ export function scenarioHTML(selected) {
 // ---- the view ----
 
 const TALL_MEDIA = "(max-width: 760px)"; // the graph is drawn tall, down a spine, at or under this width
-const view = { visible: false, data: null, seq: 0, focus: "", confirm: "", preset: PRESETS[0].id, graphs: {}, run: 0, open: null };
+const view = { visible: false, data: null, seq: 0, focus: "", confirm: "", preset: PRESETS[0].id, graphs: {}, runs: {}, open: null, replay: null };
 let notify = () => {};
 let fail = () => {};
 
@@ -240,6 +241,22 @@ const poolsOf = () => view.data?.data?.pools || [];
 // graphOf is a Pool's graph as the view holds it now.
 function graphOf(pool, i) {
   return graphSlotHTML(pool, i, view.graphs[pool.name], { layout: layoutNow(), open: view.open?.pool === pool.name ? view.open.member : "" });
+}
+
+// replayOf is the recorded request replayed on pool, or null.
+const replayOf = (pool) => (view.replay?.pool === pool.name ? (pool.recent || []).find((r) => replayKey(r) === view.replay.key) ?? null : null);
+
+// replayHTML is a Pool's strip of recent requests and the Then vs now of the one replayed. A reply that answers another
+// request than the replayed one is not shown.
+function replayHTML(pool) {
+  const strip = stripHTML(pool, replayOf(pool) ? view.replay.key : "");
+  return strip && `${strip}<div class="pg-vs" data-pool="${esc(pool.name)}" aria-live="polite">${vsOf(pool)}</div>`;
+}
+
+function vsOf(pool) {
+  const r = replayOf(pool);
+  const res = view.graphs[pool.name];
+  return vsHTML(pool, r, res?.reply && res.key === view.replay?.key ? res.reply : null);
 }
 
 function render() {
@@ -259,7 +276,7 @@ function render() {
     ? `<p class="pnotice" role="status">No answer from ${lost.map((p) => esc(p.reason ? `${p.name} (${p.reason})` : p.name)).join(", ")}: their members and requests are left out.</p>`
     : "";
   el.innerHTML = notes + (pools.length
-    ? scenarioHTML(view.preset) + pools.map((p, i) => poolHTML(p, view.focus, view.confirm, graphOf(p, i))).join("")
+    ? scenarioHTML(view.replay ? "" : view.preset) + pools.map((p, i) => poolHTML(p, view.focus, view.confirm, graphOf(p, i), replayHTML(p))).join("")
     : `<p class="empty"><span class="empty-h">No Pools</span><span class="empty-p">The Cookbook's vesta/pools.json lists each Pool and its members in order: Aliases, and a Provider's models through a Plan.</span></p>`);
 }
 
@@ -268,24 +285,52 @@ function paintGraph(name) {
   const i = poolsOf().findIndex((p) => p.name === name);
   const slot = [...$("pools-body").querySelectorAll(".pg-slot")].find((el) => el.dataset.pool === name);
   if (i >= 0 && slot) slot.innerHTML = graphOf(poolsOf()[i], i);
+  paintVs(name);
 }
 
-// explainAll tries the chosen request on every Pool at once; each graph is drawn when its own answer arrives, and an
-// answer to a request the reader has since replaced is dropped.
+// paintVs draws one Pool's Then vs now again, in place.
+function paintVs(name) {
+  const pool = poolsOf().find((p) => p.name === name);
+  const vs = [...$("pools-body").querySelectorAll(".pg-vs")].find((el) => el.dataset.pool === name);
+  if (pool && vs) vs.innerHTML = vsOf(pool);
+}
+
+// setReplay replays the request keyed key on pool ("" for none): the strips show which is pressed, the presets show none
+// pressed while one is replayed, and the Pools it concerns are tried again. A replay is on one Pool; the rest keep the preset.
+function setReplay(pool, key) {
+  const was = view.replay?.pool;
+  view.replay = key ? { pool, key } : null;
+  const body = $("pools-body");
+  for (const b of body.querySelectorAll(".pg-req")) b.setAttribute("aria-pressed", String(Boolean(key) && b.dataset.pool === pool && b.dataset.replay === key));
+  for (const b of body.querySelectorAll("[data-preset]")) b.setAttribute("aria-pressed", String(!view.replay && b.dataset.preset === view.preset));
+  for (const p of poolsOf()) {
+    if (p.name !== pool && p.name !== was) continue;
+    paintVs(p.name);
+    void explainOne(p);
+  }
+}
+
+// explainOne tries the chosen request, or the replayed one, on a Pool; an answer to a request the reader has since replaced
+// is dropped. The result keeps which replay it answers.
+async function explainOne(p) {
+  const run = (view.runs[p.name] = (view.runs[p.name] || 0) + 1);
+  const preset = PRESETS.find((x) => x.id === view.preset) ?? PRESETS[0];
+  const r = replayOf(p);
+  const key = r ? view.replay.key : "";
+  let result;
+  try {
+    result = { key, reply: await post("/pools/explain", r ? replayBody(p, r) : explainBody(p, preset)) };
+  } catch (err) {
+    result = { key, error: err.message };
+  }
+  if (run !== view.runs[p.name]) return;
+  view.graphs[p.name] = result;
+  paintGraph(p.name);
+}
+
+// explainAll tries the chosen request on every Pool at once; each graph is drawn when its own answer arrives.
 async function explainAll() {
-  const run = ++view.run;
-  const preset = PRESETS.find((p) => p.id === view.preset) ?? PRESETS[0];
-  await Promise.all(poolsOf().map(async (p) => {
-    let result;
-    try {
-      result = { reply: await post("/pools/explain", explainBody(p, preset)) };
-    } catch (err) {
-      result = { error: err.message };
-    }
-    if (run !== view.run) return;
-    view.graphs[p.name] = result;
-    paintGraph(p.name);
-  }));
+  await Promise.all(poolsOf().map(explainOne));
 }
 
 async function refresh() {
@@ -340,7 +385,8 @@ export function setPoolsNav({ pool }) {
 // setPoolsHost drops what was loaded for the Host before, so a switch never shows one Host's Pools as another's.
 export function setPoolsHost() {
   view.seq++;
-  view.run++;
+  view.runs = {};
+  view.replay = null;
   view.data = null;
   view.graphs = {};
   view.open = null;
@@ -396,8 +442,19 @@ export function initPools(deps) {
     if (!b) return;
     if (b.hasAttribute("data-preset")) {
       view.preset = b.dataset.preset;
+      view.replay = null;
       for (const x of body.querySelectorAll("[data-preset]")) x.setAttribute("aria-pressed", String(x === b));
+      for (const x of body.querySelectorAll(".pg-req")) x.setAttribute("aria-pressed", "false");
       return void explainAll();
+    }
+    if (b.hasAttribute("data-replay")) {
+      const on = view.replay?.pool === b.dataset.pool && view.replay.key === b.dataset.replay;
+      return void setReplay(b.dataset.pool, on ? "" : b.dataset.replay);
+    }
+    if (b.hasAttribute("data-replay-back")) {
+      const pool = view.replay?.pool;
+      setReplay(pool, "");
+      return void body.querySelector(`.pg-req[data-pool="${pool}"]`)?.focus();
     }
     if (b.hasAttribute("data-order-ask")) view.confirm = b.dataset.pool;
     else if (b.hasAttribute("data-order-cancel")) view.confirm = "";
