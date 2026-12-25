@@ -160,17 +160,17 @@ test("a Pool as edited is sent with the request to try, and the dry run decides 
 
 test("a Pool of the Cookbook has an Edit button; one that is being edited says so and holds the bar; one that cannot be says why", () => {
   const pool = { name: "auto", members: [], roles: [], clients: [], recent: [], advice: [] };
-  const plain = poolHTML(pool, "", "", "", { can: true });
+  const plain = poolHTML(pool, "", "", "", "", { can: true });
   assert.match(plain, /<button type="button" class="btn sm pe-start" data-edit-start data-pool="auto">Edit auto<\/button>/);
   assert.match(plain, /<div class="pe-slot" data-pool="auto"><\/div>/);
-  const busy = poolHTML(pool, "", "", "", { can: true, busy: "small" });
+  const busy = poolHTML(pool, "", "", "", "", { can: true, busy: "small" });
   assert.match(busy, /data-edit-start data-pool="auto" disabled title="Finish editing small first"/);
-  const editing = poolHTML({ ...pool, proposal: ["a"] }, "", "", "", { editing: true, slot: `<div class="pe">bar</div>` });
+  const editing = poolHTML({ ...pool, proposal: ["a"] }, "", "", "", "", { editing: true, slot: `<div class="pe">bar</div>` });
   assert.match(editing, /data-editing-chip>Editing<\/span>/);
   assert.match(editing, /data-editing="1"/);
   assert.match(editing, /<div class="pe-slot" data-pool="auto"><div class="pe">bar<\/div><\/div>/);
   assert.doesNotMatch(editing, /data-edit-start|Apply proposed order/, "the proposed order waits until the editing is done");
-  const registry = poolHTML(pool, "", "", "", { why: "Not in this Host's vesta/pools.json: it comes from a Registry. Copy it." });
+  const registry = poolHTML(pool, "", "", "", "", { why: "Not in this Host's vesta/pools.json: it comes from a Registry. Copy it." });
   assert.match(registry, /data-edit-why>Not in this Host&#39;s vesta\/pools.json/);
   assert.doesNotMatch(poolHTML(pool), /data-edit-start|data-edit-why/, "a view that never edits shows neither");
 });
