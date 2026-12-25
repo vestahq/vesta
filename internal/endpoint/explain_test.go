@@ -181,6 +181,28 @@ func TestExplainMembersAndTheirChecks(t *testing.T) {
 	}
 }
 
+// A member in a Group says which recipes load with it, so a client knows a "Group partner loaded" what-if means something
+// for it; a member in none says nothing.
+func TestExplainNamesTheGroupOfAMember(t *testing.T) {
+	h := poolHarness(idBasalt)
+	pool := func(groups map[string]cookbook.Group) explain.Reply {
+		cat := testCatalog()
+		cat.Launches["basalt"] = cookbook.Launch{ID: "basalt", Engine: "basalt", Ctx: 262144, Vision: true}
+		cat.Launches["llamacpp-inkling"] = cookbook.Launch{ID: "llamacpp-inkling", Engine: "llama.cpp", Ctx: 65536}
+		cat.Pools = cookbooktest.Pools(map[string][]string{"auto": {"coder-3d", "inkling"}})
+		cat.Groups = groups
+		h.srv.deps.Catalog = cookbook.NewLive(cat)
+		return explainOf(t, h, explain.Request{Model: "auto"})
+	}
+	rep := pool(map[string]cookbook.Group{"pair": {Members: []string{"inkling", "coder-3d"}}})
+	if ink, coder := memberOf(t, rep, "inkling"), memberOf(t, rep, "coder-3d"); !slices.Equal(ink.Group, []string{idCoder}) || !slices.Equal(coder.Group, []string{idBasalt}) {
+		t.Fatalf("inkling's Group %v, coder-3d's %v", ink.Group, coder.Group)
+	}
+	if g := memberOf(t, pool(nil), "inkling").Group; len(g) != 0 {
+		t.Fatalf("a member in no Group lists %v", g)
+	}
+}
+
 // An Alias and a recipe are one candidate with their checks.
 func TestExplainAnAliasIsOneCandidate(t *testing.T) {
 	h := poolHarness(idCoder)

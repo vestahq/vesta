@@ -29,11 +29,17 @@ writes full-page `STATE-{desktop,phone}-{dark,light}.png` here (with reduced mot
 
 Other themes: change `dark` and `light` in a file name.
 
-The graph of step 2 is built (`internal/ui/assets/poolgraph.js`); `built/` has its captures from the dev server, which `scripts/uicheck.sh`
-writes as `pools-graph-*.png`: `short-*` the default request and `long-*` one that drops members, at 1440 and 390, dark and light.
+The graph and the scenario bar of step 2 are built (`internal/ui/assets/poolgraph.js`, `poolscenario.js`, `pools.js`); `built/` has their
+captures from the dev server, which `scripts/uicheck.sh` writes as `pools-graph-*.png` and `pools-sheet-*.png`: `short-*` the default
+request, `long-*` one that drops members, `whatif-*` a game that holds dev's card (the answer moves to glimmer), at 1440 and 390,
+dark and light, and `sheet-collapsed-phone-*` and `sheet-open-phone-*` the phone's bottom sheet.
 It fixes what the mockup got wrong: a drop label sits on the flat run of its own edge and no other edge runs under it; the
-popover opens on the side away from the answer's path (on a phone, a sheet fixed to the bottom of the screen); a Pool of
-four members is 400 px tall. Only the five presets of the scenario bar are built; its sliders and switches, the what-if switches, edit mode and replay are the steps that follow.
+popover opens on the side away from the answer's path (on a phone, a sheet fixed to the bottom of the screen) and keeps
+the answer and the lit path visible with the what-if switches in it; a Pool of four members is 400 px tall and the scenario bar
+and a Pool of three members fit one 1440 x 900 screen; the scenario sheet of a phone is fixed to the bottom of the viewport, not in
+the page flow after Recent requests. A game that holds the card also unloads what Vesta had loaded on that Host in the Pool, since the dry run
+lets a loaded member keep fitting; a Group partner that really is loaded cannot be switched off, and the switch is for a member in a Group
+(the reply's `group`). Edit mode and replay are the steps that follow; its one-viewport budget (graph, save bar and validation) is theirs to meet.
 
 ### The screen
 

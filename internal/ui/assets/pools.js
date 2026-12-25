@@ -1,12 +1,14 @@
 // The Pools view: what each Pool decides. For every Pool the Cookbook keeps: a graph of where a request goes, drawn from
-// POST /pools/explain (poolgraph.js) for the request chosen at the top, one of a few presets; what the newest requests
+// POST /pools/explain (poolgraph.js) for the scenario chosen at the top (poolscenario.js: a preset or the controls of the
+// bar, and the what-if switches in each member's popover); what the newest requests
 // resolved to and the reason the Pool recorded, and who sends to it (the Harnesses' Roles and the Clients that asked).
 // What the Pools view knows of a member beyond the dry run (its requests, steps and Exams) is in the foot of the popover
 // of its node. The data is GET /pools?fleet=1. The exported helpers at the top are pure, for jstest.
 import { ApiError, get, post } from "./api.js";
 import { colorVar } from "./colors.js";
 import { compact, esc, num, stamp, unixSec } from "./format.js";
-import { graphHTML } from "./poolgraph.js";
+import { graphHTML, sentence } from "./poolgraph.js";
+import { change, changedMembers, emptyWhatIf, peerNote, resetMember, scenarioHTML, scenarioOf, setSwitch, tokensAt, whatIfBody, whatIfCount, whatIfHTML, whatIfNote, winnerLine } from "./poolscenario.js";
 import { examStatusText, examTone, poolReasonText, skipText } from "./reasons.js";
 import { clientLabel, providerName } from "./requests.js";
 
@@ -33,7 +35,7 @@ export function memberUse(m) {
   return counts || (m.recipe ? "no requests through the Pool" : "");
 }
 
-// PRESETS are the requests the view tries on every Pool, each a shape and who asks: the dry run of POST /pools/explain
+// PRESETS are the requests the scenario bar offers, each a shape and who asks: the dry run of POST /pools/explain
 // takes them as they are. A Role is sent only to a Pool the Role points at; to another Pool the same Harness asks
 // without one (explainBody).
 export const PRESETS = [
@@ -44,11 +46,16 @@ export const PRESETS = [
   { id: "claude-sonnet", label: "Claude Code sonnet", shape: { prompt_tokens: 20000, reply_tokens: 4096, images: 0, tools: true }, client: { harness: "claude-code", role: "sonnet" } },
 ];
 
-// explainBody is the POST /pools/explain body that tries preset on pool (an entry of GET /pools).
-export function explainBody(pool, preset) {
-  const { harness, role } = preset.client;
+// explainBody is the POST /pools/explain body that tries scenario sc (a preset, or what the bar's controls made of one: a
+// shape and who asks) on pool (an entry of GET /pools). extra.whatIf is the state to read in place of the Host's and
+// extra.fresh asks the peers again.
+export function explainBody(pool, sc, extra = {}) {
+  const { harness, role } = sc.client;
   const points = (pool.roles || []).some((r) => r.harness === harness && r.role === role);
-  return { model: pool.name, shape: { ...preset.shape }, client: harness ? (points ? { harness, role } : { harness }) : {} };
+  const body = { model: pool.name, shape: { ...sc.shape }, client: harness ? (points ? { harness, role } : { harness }) : {} };
+  if (extra.whatIf) body.what_if = extra.whatIf;
+  if (extra.fresh) body.fresh = true;
+  return body;
 }
 
 // totalRequests is every request the Pool's members answered over the window, Local and Provider.
@@ -190,12 +197,20 @@ export function stepHTML(pool) {
 
 // graphSlotHTML is a Pool's graph for the result of its dry run: the graph, a notice when the dry run failed, or
 // "Resolving…" while it has not answered. index keeps the ids of several graphs on a page apart; opts.layout is "wide" or
-// "tall" and opts.open the member whose popover is pinned.
+// "tall", opts.open the member whose popover is pinned and opts.whatIf the Pool's what-if state (poolscenario.js): its
+// switches are in the popovers, a dot is on each member it changes, and a note under the graph says so. result.real is the
+// reply without what-if, which says what is real.
 export function graphSlotHTML(pool, index, result, opts = {}) {
   if (!result) return `<p class="fsub pg-wait" role="status">Resolving…</p>`;
   if (result.error) return `<p class="pnotice bad" role="status">Could not try this request on ${esc(pool.name)}: ${esc(result.error)}</p>`;
   const byName = new Map((pool.members || []).map((m) => [m.alias, m]));
-  return graphHTML(result.reply, { layout: opts.layout, open: opts.open, id: `pg${index}`, extra: (name) => memberExtraHTML(byName.get(name)) });
+  const state = opts.whatIf;
+  const reply = result.reply;
+  const real = whatIfCount(state) ? result.real : reply;
+  const memberOf = (name) => reply.members.find((m) => m.member === name);
+  const extra = (name) => memberExtraHTML(byName.get(name)) + (memberOf(name) ? whatIfHTML(state, memberOf(name), reply, real, pool.name) : "");
+  return graphHTML(reply, { layout: opts.layout, open: opts.open, id: `pg${index}`, extra, changed: changedMembers(state, reply, real) }) +
+    whatIfNote(state, pool.name);
 }
 
 // poolHTML is one Pool's section; focus is the Pool the URL names, confirm the Pool whose proposed order asks to be
@@ -220,17 +235,11 @@ export function poolHTML(pool, focus = "", confirm = "", graph = "") {
     `${stepHTML(pool)}<h3 class="sub-h">Newest requests</h3>${recent}${advice}${orderHTML(pool, confirm === pool.name)}</section>`;
 }
 
-// scenarioHTML is the row of requests to try, one pressed.
-export function scenarioHTML(selected) {
-  return `<div class="pg-scenario"><div class="seg" role="group" aria-label="Request to try on every Pool">` +
-    PRESETS.map((p) => `<button type="button" data-preset="${p.id}" aria-pressed="${p.id === selected}">${esc(p.label)}</button>`).join("") +
-    `</div><span class="fsub">A dry run on this Host: nothing is started, loaded or recorded.</span></div>`;
-}
-
 // ---- the view ----
 
 const TALL_MEDIA = "(max-width: 760px)"; // the graph is drawn tall, down a spine, at or under this width
-const view = { visible: false, data: null, seq: 0, focus: "", confirm: "", preset: PRESETS[0].id, graphs: {}, run: 0, open: null };
+const view = { visible: false, data: null, seq: 0, focus: "", confirm: "", scenario: scenarioOf(PRESETS[0]), whatIf: {}, sheet: false, graphs: {}, runs: {}, open: null };
+const RERUN_AFTER = 150; // ms a change waits for the next one before the dry run is asked again
 let notify = () => {};
 let fail = () => {};
 
@@ -239,7 +248,17 @@ const poolsOf = () => view.data?.data?.pools || [];
 
 // graphOf is a Pool's graph as the view holds it now.
 function graphOf(pool, i) {
-  return graphSlotHTML(pool, i, view.graphs[pool.name], { layout: layoutNow(), open: view.open?.pool === pool.name ? view.open.member : "" });
+  return graphSlotHTML(pool, i, view.graphs[pool.name], { layout: layoutNow(), open: view.open?.pool === pool.name ? view.open.member : "", whatIf: view.whatIf[pool.name] });
+}
+
+// barHTML is the scenario bar for what the view holds now: the winner sentence under the presets is the answer of the Pool
+// the URL names, else of the first, and the note says how old the peers' state is.
+function barHTML() {
+  const pools = poolsOf();
+  const pool = pools.find((p) => p.name === view.focus) ?? pools[0];
+  const reply = view.graphs[pool?.name]?.reply;
+  const replies = pools.map((p) => view.graphs[p.name]?.reply);
+  return scenarioHTML(view.scenario, { pools, presets: PRESETS, open: view.sheet, win: reply ? winnerLine(pool.name, sentence(reply).text) : "", peers: peerNote(replies.filter(Boolean)) });
 }
 
 function render() {
@@ -259,7 +278,7 @@ function render() {
     ? `<p class="pnotice" role="status">No answer from ${lost.map((p) => esc(p.reason ? `${p.name} (${p.reason})` : p.name)).join(", ")}: their members and requests are left out.</p>`
     : "";
   el.innerHTML = notes + (pools.length
-    ? scenarioHTML(view.preset) + pools.map((p, i) => poolHTML(p, view.focus, view.confirm, graphOf(p, i))).join("")
+    ? barHTML() + pools.map((p, i) => poolHTML(p, view.focus, view.confirm, graphOf(p, i))).join("")
     : `<p class="empty"><span class="empty-h">No Pools</span><span class="empty-p">The Cookbook's vesta/pools.json lists each Pool and its members in order: Aliases, and a Provider's models through a Plan.</span></p>`);
 }
 
@@ -267,25 +286,104 @@ function render() {
 function paintGraph(name) {
   const i = poolsOf().findIndex((p) => p.name === name);
   const slot = [...$("pools-body").querySelectorAll(".pg-slot")].find((el) => el.dataset.pool === name);
-  if (i >= 0 && slot) slot.innerHTML = graphOf(poolsOf()[i], i);
+  if (i < 0 || !slot) return;
+  // A switch of a what-if keeps the keyboard where it was: the graph is drawn again under it.
+  const was = document.activeElement;
+  const key = was?.dataset?.whatif && slot.contains(was) ? [was.dataset.member, was.dataset.whatif] : null;
+  slot.innerHTML = graphOf(poolsOf()[i], i);
+  if (key) [...slot.querySelectorAll("[data-whatif]")].find((el) => el.dataset.member === key[0] && el.dataset.whatif === key[1])?.focus({ preventScroll: true });
+  paintStatus();
 }
 
-// explainAll tries the chosen request on every Pool at once; each graph is drawn when its own answer arrives, and an
-// answer to a request the reader has since replaced is dropped.
-async function explainAll() {
-  const run = ++view.run;
-  const preset = PRESETS.find((p) => p.id === view.preset) ?? PRESETS[0];
-  await Promise.all(poolsOf().map(async (p) => {
-    let result;
-    try {
-      result = { reply: await post("/pools/explain", explainBody(p, preset)) };
-    } catch (err) {
-      result = { error: err.message };
-    }
-    if (run !== view.run) return;
-    view.graphs[p.name] = result;
-    paintGraph(p.name);
-  }));
+// paintStatus writes the winner sentence and the peers' note of the scenario bar again, in place.
+function paintStatus() {
+  const bar = $("pools-body").querySelector(".pg-scenario");
+  if (!bar) return;
+  const html = document.createElement("div");
+  html.innerHTML = barHTML();
+  for (const q of [".pg-sc-win", ".pg-peers"]) {
+    const next = html.querySelector(q);
+    const now = bar.querySelector(q);
+    if (next && now && now.textContent !== next.textContent) now.textContent = next.textContent;
+  }
+}
+
+// paintBar draws the whole scenario bar again, for a change of its own options (a Preset, the Harness, the sheet); the
+// control that has the keyboard keeps it, and the sheet and the row of presets stay where they were scrolled.
+function paintBar() {
+  const body = $("pools-body");
+  const bar = body.querySelector(".pg-scenario");
+  if (!bar) return;
+  const id = document.activeElement?.id || (document.activeElement?.dataset?.preset ? `preset:${document.activeElement.dataset.preset}` : "");
+  const seg = bar.querySelector(".seg")?.scrollLeft ?? 0;
+  const top = bar.scrollTop;
+  bar.outerHTML = barHTML();
+  const fresh = body.querySelector(".pg-scenario");
+  fresh.scrollTop = top;
+  const row = fresh.querySelector(".seg");
+  if (row) row.scrollLeft = seg;
+  const next = id.startsWith("preset:") ? body.querySelector(`[data-preset="${id.slice(7)}"]`) : id ? document.getElementById(id) : null;
+  next?.focus({ preventScroll: true });
+}
+
+// explainOne tries the scenario on a Pool, with its what-if state; with a what-if it also asks without, which is what the
+// switches and the dots compare with. A Pool's answer to a scenario the reader has since replaced is dropped. fresh asks
+// the peers again, not from their cached state.
+async function explainOne(p, fresh = false) {
+  const run = (view.runs[p.name] = (view.runs[p.name] || 0) + 1);
+  const what = whatIfBody(view.whatIf[p.name]);
+  let result;
+  try {
+    const [reply, real] = await Promise.all([
+      post("/pools/explain", explainBody(p, view.scenario, { whatIf: what, fresh })),
+      what ? post("/pools/explain", explainBody(p, view.scenario)).catch(() => undefined) : undefined,
+    ]);
+    result = { reply, real };
+  } catch (err) {
+    result = { error: err.message };
+  }
+  if (run !== view.runs[p.name]) return;
+  view.graphs[p.name] = result;
+  paintGraph(p.name);
+}
+
+// explainAll tries the scenario on every Pool at once; each graph is drawn when its own answer arrives.
+async function explainAll(fresh = false) {
+  await Promise.all(poolsOf().map((p) => explainOne(p, fresh)));
+}
+
+// rerun asks the dry run again after the reader has stopped changing things for a moment: for the named Pools, or all.
+let rerunTimer = 0;
+const rerunPools = new Set();
+let rerunFresh = false;
+function rerun(names = null, fresh = false) {
+  for (const n of names ?? poolsOf().map((p) => p.name)) rerunPools.add(n);
+  rerunFresh ||= fresh;
+  clearTimeout(rerunTimer);
+  rerunTimer = setTimeout(() => {
+    const names = [...rerunPools];
+    const again = rerunFresh;
+    rerunPools.clear();
+    rerunFresh = false;
+    for (const p of poolsOf()) if (names.includes(p.name)) void explainOne(p, again);
+  }, RERUN_AFTER);
+}
+
+// stopRerun drops the dry runs waiting for a quiet moment.
+function stopRerun() {
+  clearTimeout(rerunTimer);
+  rerunPools.clear();
+  rerunFresh = false;
+}
+
+// pruneWhatIf drops what-if state of members a Pool no longer has: the dry run refuses a member that is none.
+function pruneWhatIf() {
+  for (const p of poolsOf()) {
+    const state = view.whatIf[p.name];
+    if (!state) continue;
+    const names = new Set((p.members || []).map((m) => m.alias));
+    for (const k of Object.keys(state.members)) if (!names.has(k)) delete state.members[k];
+  }
 }
 
 async function refresh() {
@@ -299,6 +397,7 @@ async function refresh() {
   }
   if (seq !== view.seq) return;
   view.data = result;
+  pruneWhatIf();
   render();
   focusPool();
   if (!result.error) await explainAll();
@@ -340,7 +439,9 @@ export function setPoolsNav({ pool }) {
 // setPoolsHost drops what was loaded for the Host before, so a switch never shows one Host's Pools as another's.
 export function setPoolsHost() {
   view.seq++;
-  view.run++;
+  view.runs = {};
+  view.whatIf = {};
+  stopRerun();
   view.data = null;
   view.graphs = {};
   view.open = null;
@@ -380,6 +481,41 @@ function pin(node) {
   if (node.closest(".pg-tall")) node.scrollIntoView({ block: "start" });
 }
 
+// setScenario changes one field of the scenario: no preset is pressed then, the prompt size says what it is, and every Pool
+// is tried again.
+function setScenario(field, value) {
+  view.scenario = change(view.scenario, field, value);
+  const body = $("pools-body");
+  for (const x of body.querySelectorAll("[data-preset]")) x.setAttribute("aria-pressed", "false");
+  if (field === "tokens") {
+    const out = body.querySelector("#pg-tokens-out");
+    if (out) out.textContent = `${compact(value)} tokens`;
+    body.querySelector("#pg-tokens")?.setAttribute("aria-valuetext", `${compact(value)} tokens`);
+  }
+  rerun();
+}
+
+// setWhatIf applies a switch of a member's popover to its Pool's state. The popover stays open under the pointer and the
+// keyboard while the graph is drawn again.
+function setWhatIf(input) {
+  const { pool, member } = input.dataset;
+  const reply = view.graphs[pool]?.reply;
+  if (!reply) return;
+  view.whatIf[pool] = setSwitch(view.whatIf[pool] ?? emptyWhatIf(), member, input.dataset.whatif, input.checked, reply);
+  const node = input.closest(".pg-node");
+  if (node && !node.hasAttribute("data-open")) pin(node);
+  rerun([pool]);
+}
+
+// resetWhatIf takes a member's what-if state, or the whole Pool's, back to the real one.
+function resetWhatIf(button) {
+  const { pool, member } = button.dataset;
+  const reply = view.graphs[pool]?.reply;
+  if (!reply || !view.whatIf[pool]) return;
+  view.whatIf[pool] = member ? resetMember(view.whatIf[pool], member, reply) : emptyWhatIf();
+  rerun([pool]);
+}
+
 // initPools wires the view's buttons. deps.notify and deps.fail show messages.
 export function initPools(deps) {
   notify = deps.notify;
@@ -387,6 +523,8 @@ export function initPools(deps) {
   const body = $("pools-body");
   body.addEventListener("click", (e) => {
     if (e.target.closest?.(".pg-close")) return void pin(null);
+    const reset = e.target.closest?.("[data-whatif-reset],[data-whatif-reset-all]");
+    if (reset) return void resetWhatIf(reset);
     const node = e.target.closest?.(".pg-node");
     if (node || view.open) {
       if (!e.target.closest?.(".pg-pop")) pin(node);
@@ -395,17 +533,52 @@ export function initPools(deps) {
     const b = e.target.closest?.("button");
     if (!b) return;
     if (b.hasAttribute("data-preset")) {
-      view.preset = b.dataset.preset;
-      for (const x of body.querySelectorAll("[data-preset]")) x.setAttribute("aria-pressed", String(x === b));
-      return void explainAll();
+      view.scenario = scenarioOf(PRESETS.find((p) => p.id === b.dataset.preset) ?? PRESETS[0]);
+      paintBar();
+      return void rerun();
     }
+    if (b.hasAttribute("data-sheet")) {
+      view.sheet = !view.sheet;
+      return void paintBar();
+    }
+    if (b.hasAttribute("data-sc-fresh")) return void rerun(null, true);
     if (b.hasAttribute("data-order-ask")) view.confirm = b.dataset.pool;
     else if (b.hasAttribute("data-order-cancel")) view.confirm = "";
     else if (b.hasAttribute("data-order-write")) return void writeOrder(b.dataset.pool);
     else return;
     render();
   });
+  // A control of the scenario bar changes the request, a switch of a popover the what-if state of its Pool: either way the
+  // dry run is asked again, for the Pools it concerns, once the reader pauses.
+  body.addEventListener("input", (e) => {
+    if (e.target.dataset?.sc === "tokens") setScenario("tokens", tokensAt(Number(e.target.value)));
+  });
+  body.addEventListener("change", (e) => {
+    const el = e.target;
+    if (el.dataset?.whatif) return void setWhatIf(el);
+    const field = el.dataset?.sc;
+    if (!field || field === "tokens") return;
+    setScenario(field, el.type === "checkbox" ? el.checked : el.value);
+    if (field === "harness") paintBar();
+  });
+  // A popover that opens on keyboard focus is gone the instant the focus leaves the name to enter it, so Tab from a name that
+  // has what-if switches pins the popover first; the focus moving to another part of the page lets go of it again.
   body.addEventListener("keydown", (e) => {
+    const name = e.key === "Tab" && !e.shiftKey && e.target.matches?.(".pg-name") ? e.target.closest(".pg-node") : null;
+    if (name?.querySelector("[data-whatif]") && !name.hasAttribute("data-open")) pin(name);
+  });
+  body.addEventListener("focusin", (e) => {
+    if (!view.open || !e.target.matches?.(":focus-visible")) return;
+    const node = e.target.closest?.(".pg-node");
+    if (!node || node.dataset.member !== view.open.member || node.closest(".pool").dataset.pool !== view.open.pool) pin(null);
+  });
+  body.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && view.sheet && e.target.closest?.(".pg-scenario")) {
+      view.sheet = false;
+      paintBar();
+      body.querySelector(".pg-handle")?.focus();
+      return;
+    }
     if (e.key !== "Escape" || !view.open) return;
     const name = body.querySelector(".pg-node[data-open] .pg-name");
     pin(null);
