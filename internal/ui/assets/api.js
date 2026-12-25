@@ -7,12 +7,13 @@ const SELF_ONLY = ["/pair", "/pair/local", "/pair/link", "/handoff", "/hosts"];
 let host = "";
 
 export class ApiError extends Error {
-  constructor(status, message, code = "", hint = null) {
+  constructor(status, message, code = "", hint = null, body = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code; // a peer's failure: unreachable, outdated or refused
     this.hint = hint; // a start's failure: {kind, model, host, recipe, reason}, the step the message names as a command
+    this.body = body; // the reply's own body: what a Pool edit's 400 and 409 carry besides the message (problems, now)
   }
 }
 
@@ -62,7 +63,7 @@ async function send(method, apiPath, body) {
     unauthorized();
     throw new ApiError(401, data?.error || "not paired");
   }
-  if (!res.ok) throw new ApiError(res.status, data?.error || `HTTP ${res.status}`, data?.code || "", data?.hint || null);
+  if (!res.ok) throw new ApiError(res.status, data?.error || `HTTP ${res.status}`, data?.code || "", data?.hint || null, data);
   return { data, res };
 }
 

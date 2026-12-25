@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { examTags, clientShares, explainBody, graphSlotHTML, memberExtraHTML, memberUse, poolHTML, orderHTML, PRESETS, stepHTML, keptText, poolSummary, reasonCounts, recentMember, signalsText, totalRequests } from "../assets/pools.js";
+import { examTags, clientShares, explainBody, presetsHTML, graphSlotHTML, memberExtraHTML, memberUse, poolHTML, orderHTML, PRESETS, stepHTML, keptText, poolSummary, reasonCounts, recentMember, signalsText, totalRequests } from "../assets/pools.js";
 
 const local = (alias, host, now, extra = {}) => ({ alias, plan: "", host, recipe: `r/${alias}`, now, requests: {}, checks: [], ...extra });
 const provider = (alias, plan, now, extra = {}) => ({ alias, plan, host: "", recipe: "", now, requests: {}, calls: 0, tokens: 0, checks: [], ...extra });
@@ -147,4 +147,41 @@ test("the step Strategy shows its evidence per member and class and what it rero
   assert.match(html, /<span class="tag q">unknown<\/span>/, "a class with no evidence reads unknown");
   assert.match(html, /9 requests, 4 rerouted/);
   assert.equal(stepHTML({ name: "plain", members: [] }), "");
+});
+
+test("a Pool as edited is sent with the request to try, and the dry run decides over it", () => {
+  const short = PRESETS[0];
+  const draft = { members: ["glimmer", { plan: "max", model: "claude-sonnet-5-5", surplus: true }], strategies: ["step?"], min_verdicts: 0, unknown: "", reserve: false };
+  const body = explainBody({ name: "auto", roles: [] }, short, { draft });
+  assert.deepEqual(body.pool, { members: draft.members, strategies: ["step?"] });
+  assert.equal(body.model, "auto");
+  assert.equal("pool" in explainBody({ name: "auto", roles: [] }, short), false, "a Pool as saved sends no override");
+});
+
+test("a Pool of the Cookbook has an Edit button; one that is being edited says so and holds the bar; one that cannot be says why", () => {
+  const pool = { name: "auto", members: [], roles: [], clients: [], recent: [], advice: [] };
+  const plain = poolHTML(pool, "", "", "", { can: true });
+  assert.match(plain, /<button type="button" class="btn sm pe-start" data-edit-start data-pool="auto">Edit auto<\/button>/);
+  assert.match(plain, /<div class="pe-slot" data-pool="auto"><\/div>/);
+  const busy = poolHTML(pool, "", "", "", { can: true, busy: "small" });
+  assert.match(busy, /data-edit-start data-pool="auto" disabled title="Finish editing small first"/);
+  const editing = poolHTML({ ...pool, proposal: ["a"] }, "", "", "", { editing: true, slot: `<div class="pe">bar</div>` });
+  assert.match(editing, /data-editing-chip>Editing<\/span>/);
+  assert.match(editing, /data-editing="1"/);
+  assert.match(editing, /<div class="pe-slot" data-pool="auto"><div class="pe">bar<\/div><\/div>/);
+  assert.doesNotMatch(editing, /data-edit-start|Apply proposed order/, "the proposed order waits until the editing is done");
+  const registry = poolHTML(pool, "", "", "", { why: "Not in this Host's vesta/pools.json: it comes from a Registry. Copy it." });
+  assert.match(registry, /data-edit-why>Not in this Host&#39;s vesta\/pools.json/);
+  assert.doesNotMatch(poolHTML(pool), /data-edit-start|data-edit-why/, "a view that never edits shows neither");
+});
+
+test("the graph of a Pool being edited has the controls of a node, and the request row is one place's html", () => {
+  const reply = { host: "dev", pool: "auto", kind: "pool", scope: "fleet", needs: { tokens: 1000 }, endpoint: { winner: { member: "inkling", host: "dev", reason: "ready" }, order: [], error: null },
+    members: [{ member: "inkling", kind: "alias", host: "dev", standing: "winner", checks: [] }, { member: "flux-dev", kind: "alias", host: "dev", standing: "next", checks: [] }], peers: [], notes: [] };
+  const html = graphSlotHTML({ name: "auto", members: [] }, 0, { reply }, { edit: { invalid: new Map([["flux-dev", "it is an image model"]]) } });
+  assert.equal((html.match(/data-grip/g) || []).length, 2);
+  assert.match(html, /data-editing="1"/);
+  assert.match(html, /data-member="flux-dev"[^>]*data-invalid="1"/);
+  assert.doesNotMatch(graphSlotHTML({ name: "auto", members: [] }, 0, { reply }), /data-grip/);
+  assert.match(presetsHTML("long"), /^<div class="seg"[^>]*>.*data-preset="long" aria-pressed="true"/);
 });

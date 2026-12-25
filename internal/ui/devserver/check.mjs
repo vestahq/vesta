@@ -515,7 +515,7 @@ try {
   await page.click('[data-view="models"]');
   const order = () => page.locator("#mlist [data-pick]").evaluateAll((els) => els.map((e) => e.dataset.pick).join(","));
   await page.locator('#mlist [data-pick="glimmer-9b"]').waitFor({ timeout: 10000 });
-  check((await order()) === "atlas-120b,glimmer-9b,coder-3d,inkling-2-mini,colossus-400b",
+  check((await order()) === "atlas-120b,glimmer-9b,coder-3d,inkling-2-mini,flux-dev,colossus-400b",
     `Smartest: rated models first, unrated last, then the ones no Host can run (${await order()})`);
   await page.click('[data-sortby="fastest"]');
   await page.waitForFunction(() => document.querySelector("#mlist [data-pick]")?.closest("#mnav")?.dataset.sort === "fastest");
@@ -525,7 +525,7 @@ try {
   await page.waitForFunction(() => document.getElementById("mnav").dataset.sort === "smartest");
   // The column heads: a press on the sorted one reverses the ranked models, the unranked ones stay last.
   await page.click('.mcols [data-sortby="smartest"]');
-  check((await order()) === "coder-3d,glimmer-9b,atlas-120b,inkling-2-mini,colossus-400b" &&
+  check((await order()) === "coder-3d,glimmer-9b,atlas-120b,inkling-2-mini,flux-dev,colossus-400b" &&
     (await page.locator('.mcols [data-sortby="smartest"]').getAttribute("data-dir")) === "up",
     `a second press on Intelligence lists the rated models lowest first, unrated and unrunnable still last (${await order()})`);
   await page.click('.mcols [data-sortby="fastest"]');
@@ -625,7 +625,7 @@ try {
   await page.locator("#mfilter").fill("no-such-model");
   await page.locator("#mlist").getByText("No model matches").waitFor({ timeout: 10000 });
   await page.locator("[data-clear-filter]").click();
-  check((await page.locator("#mlist .prow").count()) === 5, "the filter narrows the list and Clear filter restores it");
+  check((await page.locator("#mlist .prow").count()) === 6, "the filter narrows the list and Clear filter restores it");
   await page.click('[data-view="telemetry"]');
   await page.locator("#vram-chart canvas").waitFor({ timeout: 10000 });
   check(true, "back on Telemetry, the charts are there");
@@ -1823,6 +1823,294 @@ try {
     check(small.length === 0, `every control of the form is at least 40 px high on a phone (${small})`);
     await pp.screenshot({ path: path.join(outDir, "exams-form-phone-dark.png"), fullPage: true });
     await phone.close();
+  }
+
+  // Editing a Pool in place (Pools view, ADR 0022 step 3). Last of the Pools checks, because it commits to the Cookbook: it
+  // moves, removes, adds, sets the step Strategy and saves; meets a file with changes that are not committed, a Pool that
+  // changed meanwhile and one that already mixes models; fits one 1440 x 900 screen; and on a phone has a sheet fixed to the
+  // bottom of the screen. Captures of a valid edit, an invalid one and the local-changes conflict, desktop and phone, dark and light.
+  {
+    const hand = (pg, edit) => pg.evaluate(async (e) => (await fetch(`/dev/pools-by-hand?edit=${e}`, { method: "POST" })).status, edit);
+    const api = (pg, method, route, body) => pg.evaluate(async ([m, r, b]) => {
+      const res = await fetch(`/ui/api${r}`, { method: m, headers: { "Content-Type": "application/json", "X-Vesta-UI": "1" }, body: b ? JSON.stringify(b) : undefined });
+      return { status: res.status, body: await res.json().catch(() => null) };
+    }, [method, route, body]);
+    const names = (pg, pool) => pg.locator(`#pool-${pool} .pg-node`).evaluateAll((els) => els.map((e) => e.dataset.member));
+    const settled = async (pg, pool) => {
+      await pg.waitForFunction((id) => { const c = document.querySelector(`#pool-${id} .pe-check`); return c && c.dataset.check !== "checking"; }, pool, { timeout: 15000 });
+      await pg.waitForTimeout(450);
+    };
+    const open = async (browserCtx, hash = "", graphs = true) => {
+      const pg = await browserCtx.newPage();
+      pg.on("pageerror", (e) => pageErrors.push(String(e)));
+      await pg.goto(`${base}${hash}`);
+      await pg.locator('[data-view="pools"]').waitFor({ timeout: 15000 });
+      await pg.click('[data-view="pools"]');
+      await pg.waitForFunction((sel) => document.querySelectorAll(sel).length >= 3, graphs ? "#view-pools .pg" : "#view-pools .pool", { timeout: 15000 });
+      await pg.waitForTimeout(700);
+      return pg;
+    };
+    const rect = (pg, sel) => pg.locator(sel).first().evaluate((el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; });
+    const overlap = (a, b) => !(a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b);
+    // geometry: no drop label touches a node or another label, in edit mode too.
+    const clean = (pg, pool) => pg.evaluate((id) => {
+      const root = document.querySelector(`#pool-${id} .pg`);
+      const box = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+      const hit = (a, b) => !(a.r <= b.l || a.l >= b.r || a.b <= b.t || a.t >= b.b);
+      const labels = [...root.querySelectorAll(".pg-label")].map(box);
+      const nodes = [...root.querySelectorAll(".pg-node")].map(box);
+      return labels.every((l, i) => nodes.every((n) => !hit(l, n)) && labels.every((o, j) => j <= i || !hit(l, o)));
+    }, pool);
+
+    const ctx = await browser.newContext({ storageState: state, viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
+    const p = await open(ctx);
+    const baseAt = async (pool) => (await api(p, "GET", "/pools?since=7d")).body.cookbook.pools_base[pool];
+
+    // Which Pools may be edited: this Host's own, from its pools.json; a peer's view never edits.
+    check((await p.locator("#view-pools [data-edit-start]").count()) === 3, "each Pool of this Host's Cookbook has an Edit button");
+    check((await p.locator("#pool-auto [data-edit-start]").textContent()) === "Edit auto", "the button names the Pool");
+    check((await p.locator("#view-pools .pe").count()) === 0 && (await p.locator("#view-pools .pg-drag").count()) === 0, "nothing is editable until Edit is pressed");
+
+    // Open auto: the nodes get a handle, move up and down, and remove; the first cannot move up, the last cannot move down.
+    await p.locator("#pool-auto [data-edit-start]").click();
+    await p.waitForFunction(() => document.querySelectorAll("#pool-auto .pg-drag").length === 3, null, { timeout: 10000 });
+    check((await p.locator("#pool-auto .pg-node").evaluateAll((els) => els.every((n) => n.querySelector("[data-grip]") && n.querySelector("[data-move='-1']") && n.querySelector("[data-move='1']") && n.querySelector("[data-remove]")))), "every node has a handle, Move up, Move down and Remove");
+    check((await p.locator("#pool-auto .pg-node").first().locator("[data-move='-1']").isDisabled()) && (await p.locator("#pool-auto .pg-node").last().locator("[data-move='1']").isDisabled()), "the first node cannot move up and the last cannot move down");
+    check((await p.locator("#pool-auto [data-edit-start]").count()) === 0 && (await p.locator("#pool-default [data-edit-start]").isDisabled()), "one Pool is edited at a time");
+    check((await p.locator("#pool-auto [data-edit-save]").isDisabled()), "Save is off until the Pool changes");
+    check(await p.evaluate(() => document.activeElement?.hasAttribute("data-edit-add")), "the keyboard lands on Add a member");
+    const first = await names(p, "auto");
+    check(first.join() === "inkling,glimmer,max:claude-sonnet-5-5", `the nodes are the Pool's members in order (got ${first})`);
+
+    // The drag: a lifted node, a dashed insert line, the member moves where it is let go; Escape puts it back.
+    const grip = await p.locator("#pool-auto .pg-node").nth(0).locator("[data-grip]").boundingBox();
+    const second = await p.locator("#pool-auto .pg-node").nth(1).boundingBox();
+    await p.mouse.move(grip.x + 10, grip.y + 20);
+    await p.mouse.down();
+    await p.mouse.move(grip.x + 10, grip.y + 50, { steps: 4 });
+    await p.mouse.move(grip.x + 10, second.y + second.height - 8, { steps: 8 });
+    check((await p.locator("#pool-auto .pg-node[data-lifted]").count()) === 1 && (await p.locator("#pool-auto .pg-insert:not([hidden])").count()) === 1, "a dragged node is lifted and a dashed line shows where it lands");
+    await p.keyboard.press("Escape");
+    await p.mouse.up();
+    await p.waitForTimeout(300);
+    check((await names(p, "auto")).join() === first.join() && (await p.locator("#pool-auto .pg-insert").count()) === 0, "Escape puts a dragged member back");
+    await p.mouse.move(grip.x + 10, grip.y + 20);
+    await p.mouse.down();
+    await p.mouse.move(grip.x + 10, grip.y + 50, { steps: 4 });
+    await p.mouse.move(grip.x + 10, second.y + second.height - 8, { steps: 8 });
+    await p.mouse.up();
+    await settled(p, "auto");
+    check((await names(p, "auto")).join() === "glimmer,inkling,max:claude-sonnet-5-5", `letting go moves the member (got ${await names(p, "auto")})`);
+    // The buttons are the keyboard's way, and say what moved.
+    await p.locator("#pool-auto .pg-node").nth(1).locator("[data-move='-1']").focus();
+    await p.keyboard.press("Enter");
+    await settled(p, "auto");
+    check((await names(p, "auto")).join() === first.join(), "Move up puts it back");
+    check(await p.evaluate(() => document.activeElement?.closest(".pg-node")?.dataset.member === "inkling"), "the keyboard stays on the controls of the member that moved");
+    check((await p.locator("#pool-auto [data-edit-save]").isDisabled()) && (await p.locator("#pool-auto .pe-check").textContent()).includes("No change"), "a Pool back as it was has no change to save");
+
+    // The lit path follows the unsaved Pool: without inkling, glimmer answers.
+    await p.locator("#pool-auto .pg-node").nth(0).locator("[data-remove]").click();
+    await settled(p, "auto");
+    check((await p.locator("#pool-auto .pg-sentence").textContent()).includes("glimmer answers") && (await p.locator("#pool-auto .pg-node[data-lit]").getAttribute("data-member")) === "glimmer", "the path lit is the one of the Pool as edited");
+    check((await p.locator("#pool-auto .pe-check").getAttribute("data-check")) === "valid" && !(await p.locator("#pool-auto [data-edit-save]").isDisabled()), "a clean change enables Save");
+    check((await p.locator("#pool-auto .pe-check").textContent()).includes("vesta cookbook check is clean") && (await p.locator("#pool-auto .pe-check").textContent()).includes("line changed"), "a valid change says the check is clean and how much it changes");
+    await p.locator("#pool-auto .pe-details summary").click();
+    check((await p.locator("#pool-auto .pe-diff").textContent()).includes('"auto"') && (await p.locator("#pool-auto .pe-dl.add").count()) > 0, "and shows the diff");
+
+    // The picker lists Aliases and Provider models; what cannot join is disabled with the reason.
+    await p.locator("#pool-auto [data-edit-add]").click();
+    await p.locator("#pool-auto .pe-cand").first().waitFor({ timeout: 10000 });
+    const flux = p.locator('#pool-auto [data-add-alias="flux-dev"]');
+    check((await flux.isDisabled()) && (await flux.textContent()).includes("serves image models"), "an Alias of another Capability is disabled, with the reason");
+    check((await p.locator("#pool-auto .pe-cand[data-add-plan]").count()) >= 3, "the Provider models of the Plans are listed");
+    const picker = await rect(p, "#pool-auto .pe-picker");
+    const graphBox = await rect(p, "#pool-auto .pg");
+    check(picker.t >= graphBox.b - 1, "the picker opens below the graph: the answer and the lit path stay in view");
+    await p.keyboard.press("Escape");
+    check((await p.locator("#pool-auto .pe-picker").count()) === 0 && (await p.evaluate(() => document.activeElement?.hasAttribute("data-edit-add"))), "Escape closes the picker and goes back to its button");
+    await p.locator("#pool-auto [data-edit-add]").click();
+    await p.locator('#pool-auto [data-add-alias="coder-3d"]').click();
+    await settled(p, "auto");
+    check((await names(p, "auto")).join() === "glimmer,max:claude-sonnet-5-5,coder-3d", `an added member is last (got ${await names(p, "auto")})`);
+
+    // The step Strategy: Off, Shadow, On; with it, what a member without evidence does and how many pairs a group needs.
+    check((await p.locator("#pool-auto [data-edit-step='off']").getAttribute("aria-pressed")) === "true" && (await p.locator("#pool-auto [data-edit-verdicts]").count()) === 0, "the step Strategy starts Off, with no settings");
+    await p.locator("#pool-auto [data-edit-step='shadow']").click();
+    await settled(p, "auto");
+    check((await p.locator("#pool-auto [data-edit-step='shadow']").getAttribute("aria-pressed")) === "true" && (await p.locator("#pool-auto [data-edit-unknown='keep']").getAttribute("aria-pressed")) === "true", "Shadow shows what a member without evidence does");
+    await p.locator("#pool-auto [data-edit-unknown='drop']").click();
+    await settled(p, "auto");
+    await p.locator("#pool-auto [data-edit-verdicts]").fill("7");
+    await p.locator("#pool-auto [data-edit-verdicts]").press("Enter");
+    await settled(p, "auto");
+    await p.locator("#pool-auto .pe-details summary").click();
+    const diffText = (await p.locator("#pool-auto .pe-diff").textContent()) ?? "";
+    check(diffText.includes('"step?"') && /"min_verdicts":\s*7/.test(diffText) && /"unknown":\s*"drop"/.test(diffText), `the diff writes the settings the Cookbook's way (${diffText.slice(-160)})`);
+    check(await clean(p, "auto"), "edit mode: no label touches a node or another label");
+
+    // Four members, the save bar and the validation line fit one screen.
+    await p.locator("#pool-auto [data-edit-discard]").click();
+    check((await p.locator("#pool-auto [data-edit-start]").count()) === 1 && (await p.locator("#pool-auto .pe").count()) === 0, "Discard leaves edit mode");
+    await p.locator("#pool-default [data-edit-start]").click();
+    await p.locator("#pool-default [data-edit-add]").click();
+    await p.locator('#pool-default [data-add-alias="coder-3d"]').click();
+    await settled(p, "default");
+    await p.evaluate(() => document.querySelector("#pool-default .panel-head").scrollIntoView({ block: "start" }));
+    const fit = await p.evaluate(() => document.querySelector("#pool-default .pe-foot").getBoundingClientRect().bottom - document.querySelector("#pool-default .panel-head").getBoundingClientRect().top);
+    check((await names(p, "default")).length === 5 && fit <= 900, `desktop: five members, the save bar and the validation line fit one 1440 x 900 screen (${Math.round(fit)} px)`);
+    await p.locator("#pool-default [data-edit-discard]").click();
+
+    // Save: only that Pool's entry changes; the Hosts' strip says where each one is.
+    const before = (await api(p, "GET", "/pools?since=7d")).body.cookbook;
+    await p.locator("#pool-auto [data-edit-start]").click();
+    await p.locator("#pool-auto .pg-node").nth(0).locator("[data-move='1']").click();
+    await settled(p, "auto");
+    await p.locator("#pool-auto [data-edit-step='on']").click();
+    await settled(p, "auto");
+    await p.locator("#pool-auto [data-edit-save]").click();
+    await p.locator("#pool-auto .pe-rollout").waitFor({ timeout: 15000 });
+    const after = (await api(p, "GET", "/pools?since=7d")).body.cookbook;
+    check(after.head !== before.head && after.pools.auto.strategies.join() === "step" && after.pools.auto.members[0] === "glimmer", "Save commits the Pool as edited");
+    check(after.pools_base.default === before.pools_base.default && after.pools_base.small === before.pools_base.small && after.pools_base.auto !== before.pools_base.auto, "only that Pool's entry changed");
+    check((await p.locator("#pool-auto [data-edit-start]").count()) === 1 && (await p.locator("#pool-auto .pe").count()) === 0 && (await p.locator("#pool-auto .pg-drag").count()) === 0, "a saved Pool leaves edit mode");
+    await p.waitForFunction((head) => [...document.querySelectorAll("#pool-auto .pe-rollout li")].some((li) => li.dataset.host === "dev" && li.textContent.includes(head.slice(0, 7))), after.head, { timeout: 15000 });
+    const strip = async () => (await p.locator("#pool-auto .pe-rollout li").evaluateAll((els) => els.map((e) => e.textContent))).join(" | ");
+    check((await strip()).includes("dev-down: not answering") && (await strip()).includes("dev-old: older vesta"), `the strip says which Hosts do not answer (${await strip()})`);
+    check((await strip()).includes("dev-peer: waiting, on ") || (await strip()).includes(`dev-peer: ${after.head.slice(0, 7)}`), `and where the peer is (${await strip()})`);
+    await p.waitForFunction((head) => [...document.querySelectorAll("#pool-auto .pe-rollout li")].some((li) => li.dataset.host === "dev-peer" && li.textContent.includes(head.slice(0, 7))), after.head, { timeout: 30000 });
+    check((await strip()).includes(`dev-peer: ${after.head.slice(0, 7)}`), `the peer pulls the commit and the strip follows (${await strip()})`);
+
+    // A file with changes that are not committed: the diff, then include them or leave them.
+    check((await hand(p, "order")) === 204, "a hand edit leaves pools.json uncommitted");
+    await p.reload();
+    await p.waitForFunction(() => document.querySelectorAll("#view-pools .pg").length >= 3, null, { timeout: 15000 });
+    await p.waitForTimeout(700);
+    check((await api(p, "GET", "/pools?since=7d")).body.cookbook.dirty === true, "GET /pools says pools.json is dirty");
+    await p.locator("#pool-auto [data-edit-start]").click();
+    await p.locator("#pool-auto .pg-node").nth(0).locator("[data-move='1']").click();
+    await settled(p, "auto");
+    check(!(await p.locator("#pool-auto [data-edit-save]").isDisabled()), "a dirty file does not stop the check: Save is on");
+    await p.locator("#pool-auto [data-edit-save]").click();
+    await p.locator('#pool-auto .pe-conflict[data-conflict="local_changes"]').waitFor({ timeout: 10000 });
+    check((await p.locator("#pool-auto .pe-conflict .pe-diff").textContent()).includes('"default":  ['), "the conflict shows the uncommitted diff");
+    await p.locator("#pool-auto [data-conflict-leave]").click();
+    check((await p.locator("#pool-auto .pe-conflict").count()) === 0 && (await p.locator("#pool-auto .pg-drag").count()) > 0, "Leave them keeps the edit");
+    await p.locator("#pool-auto [data-edit-save]").click();
+    await p.locator("#pool-auto [data-conflict-include]").click();
+    await p.locator("#pool-auto .pe-rollout").waitFor({ timeout: 15000 });
+    check((await api(p, "GET", "/pools?since=7d")).body.cookbook.dirty === false, "Include them commits the file with the edit");
+
+    // A Pool that changed since the editor loaded it: reload and redo; another Pool's change does not conflict.
+    await p.locator("#pool-default [data-edit-start]").click();
+    const other = await api(p, "POST", "/pools/edit", { pool: "small", base: await baseAt("small"), members: ["coder-3d", "glimmer"], strategies: [], min_verdicts: 0, unknown: "", reserve: false });
+    check(other.status === 200, "another tab saves another Pool");
+    await p.locator("#pool-default .pg-node").nth(0).locator("[data-move='1']").click();
+    await settled(p, "default");
+    check((await p.locator("#pool-default [data-edit-save]").isDisabled()) === false && (await p.locator("#pool-default .pe-conflict").count()) === 0, "a change to another Pool does not conflict");
+    const swapped = await api(p, "POST", "/pools/edit", { pool: "default", base: await baseAt("default"), members: ["inkling", "atlas"], strategies: [], min_verdicts: 0, unknown: "", reserve: false });
+    check(swapped.status === 200, "another tab saves this Pool");
+    await p.locator("#pool-default .pg-node").nth(0).locator("[data-move='1']").click();
+    await p.locator('#pool-default .pe-conflict[data-conflict="stale"]').waitFor({ timeout: 10000 });
+    check((await p.locator("#pool-default [data-edit-save]").isDisabled()) && (await p.locator("#pool-default .pe-conflict").textContent()).includes("inkling, atlas"), "a Pool that changed since it was loaded says so, with its new list, and Save is off");
+    await p.locator("#pool-default [data-conflict-reload]").click();
+    await p.waitForFunction(() => document.querySelectorAll("#pool-default .pg-node").length === 2, null, { timeout: 10000 });
+    check((await names(p, "default")).join() === "inkling,atlas" && (await p.locator("#pool-default .pe-conflict").count()) === 0, "Reload takes the newer list");
+    await p.locator("#pool-default [data-edit-discard]").click();
+
+    // A Pool that already mixes models: an edit that changes what the check says of it turns the member red.
+    check((await hand(p, "gallery")) === 204, "a hand edit commits a Pool that mixes a chat model with an image model");
+    await p.reload();
+    await p.waitForFunction(() => document.querySelectorAll("#view-pools .pg").length === 4, null, { timeout: 15000 });
+    await p.waitForTimeout(700);
+    await p.locator("#pool-gallery [data-edit-start]").click();
+    await p.locator("#pool-gallery [data-edit-add]").click();
+    await p.locator('#pool-gallery [data-add-alias="coder-3d"]').click();
+    await settled(p, "gallery");
+    check((await p.locator("#pool-gallery .pe-check").getAttribute("data-check")) === "invalid" && (await p.locator("#pool-gallery .pe-check").textContent()).includes("mixes chat models (inkling, coder-3d) with image models (flux-dev)"), "an invalid change shows the check's own sentence");
+    check((await p.locator("#pool-gallery [data-edit-save]").isDisabled()), "and Save is off");
+    check((await p.locator("#pool-gallery .pg-node[data-invalid]").evaluateAll((els) => els.map((e) => e.dataset.member))).join() === "flux-dev", "only the member that does not belong is red");
+    check((await p.locator('#pool-gallery .pg-node[data-invalid] .pg-pill').textContent()) === "Invalid", "with a word, not only a colour");
+    check(await clean(p, "gallery"), "invalid: no label touches a node or another label");
+    await p.locator('#pool-gallery .pg-node[data-invalid] [data-remove]').click();
+    await settled(p, "gallery");
+    check((await p.locator("#pool-gallery .pe-check").getAttribute("data-check")) === "valid" && (await p.locator("#pool-gallery .pg-node[data-invalid]").count()) === 0, "removing it clears the check and the node");
+    await p.locator("#pool-gallery [data-edit-discard]").click();
+
+    // Edit is not offered where it cannot be: a peer's view, and a Pool its file does not hold.
+    const peer = await open(ctx, "#host=dev-peer&view=pools", false); // a peer here has no explain: no graphs, which is no reason to edit
+    check((await peer.locator("#view-pools [data-edit-start]").count()) === 0, "a peer's Pools are never edited from here");
+    await peer.close();
+    await p.close();
+    await ctx.close();
+
+    // The captures, and a phone's sheet.
+    for (const [name, width, height] of [["desktop", 1440, 900], ["phone", 390, 844]]) {
+      for (const scheme of ["dark", "light"]) {
+        const c = await browser.newContext({ storageState: state, viewport: { width, height }, colorScheme: scheme });
+        const q = await open(c);
+        const shoot = async (what, pool) => {
+          await q.evaluate((id) => document.getElementById(`pool-${id}`).scrollIntoView({ block: "start" }), pool);
+          await q.mouse.move(0, 0); // no popover open under the pointer
+          await q.locator("#toast.show").waitFor({ state: "hidden", timeout: 8000 }).catch(() => {});
+          await q.waitForTimeout(500);
+          await q.screenshot({ path: path.join(outDir, `pools-edit-${what}-${name}-${scheme}.png`), fullPage: false });
+        };
+        // a valid edit: a member added and one moved
+        const sheet = async (pool) => { if (name === "phone") await q.locator(`#pool-${pool} [data-edit-sheet]`).click(); }; // its controls are in the open sheet
+        await q.locator("#pool-small [data-edit-start]").click();
+        await sheet("small");
+        await q.locator("#pool-small [data-edit-add]").click();
+        const cand = q.locator("#pool-small .pe-cand:not([disabled])").first();
+        await cand.waitFor({ timeout: 10000 });
+        await cand.click();
+        await settled(q, "small");
+        await sheet("small");
+        await q.locator("#pool-small .pg-node").nth(1).locator("[data-move='-1']").click();
+        await settled(q, "small");
+        if (name === "phone") {
+          // The sheet is fixed to the bottom of the screen: collapsed it has the check, Save, Discard, the answer and the requests; open, every control.
+          const bar = await rect(q, "#pool-small .pe");
+          const fixed = await q.locator("#pool-small .pe").evaluate((el) => getComputedStyle(el).position);
+          check(fixed === "fixed" && Math.abs(bar.b - height) < 2, `phone: the edit bar is a sheet fixed to the bottom of the screen (${fixed}, ${Math.round(bar.b)})`);
+          check((await q.locator("#pool-small [data-edit-add]").isVisible()) === false && (await q.locator("#pool-small [data-edit-save]").isVisible()) && (await q.locator("#pool-small .pe-sentence").isVisible()) && (await q.locator("#pool-small .pe-phone [data-preset]").first().isVisible()), "phone: collapsed, the sheet shows Save, Discard, the answer and the requests to try");
+          check((await rect(q, "#pool-small .pe-actions")).b <= height, "phone: Save is on screen without opening the sheet");
+          const grips = await q.locator("#pool-small .pg-node").first().evaluate((n) => [...n.querySelectorAll("[data-grip], [data-move], [data-remove]")].map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)));
+          check(grips.length === 4 && grips.every((s) => s >= 44), `phone: the controls of a node are 44 px (${grips.map(Math.round)})`);
+          check(await clean(q, "small"), "phone: no label touches a node or another label");
+          check(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "phone: editing fits the width");
+        }
+        await shoot("valid", "small");
+        if (name === "phone") {
+          await q.locator("#pool-small [data-edit-sheet]").click();
+          check((await q.locator("#pool-small [data-edit-add]").isVisible()) && (await q.locator("#pool-small [data-edit-step='shadow']").isVisible()), "phone: opened, the sheet has every control");
+          check((await rect(q, "#pool-small .pe")).b <= height + 1, "phone: the open sheet is still on screen");
+          await q.locator("#pool-small [data-edit-sheet]").click();
+        }
+        await q.locator("#pool-small [data-edit-discard]").click();
+        // an invalid one
+        await q.locator("#pool-gallery [data-edit-start]").click();
+        await sheet("gallery");
+        await q.locator("#pool-gallery [data-edit-add]").click();
+        await q.locator('#pool-gallery [data-add-alias="coder-3d"]').click();
+        await settled(q, "gallery");
+        await sheet("gallery");
+        await shoot("invalid", "gallery");
+        await q.locator("#pool-gallery [data-edit-discard]").click();
+        // the local-changes conflict
+        await hand(q, "order");
+        await q.locator("#pool-auto [data-edit-start]").click();
+        await q.locator("#pool-auto .pg-node").nth(0).locator("[data-move='1']").click();
+        await settled(q, "auto");
+        await q.locator("#pool-auto [data-edit-save]").click();
+        await q.locator('#pool-auto .pe-conflict[data-conflict="local_changes"]').waitFor({ timeout: 10000 });
+        await shoot("conflict", "auto");
+        if (name === "phone") check((await rect(q, "#pool-auto .pe")).b <= height + 1 && (await q.locator("#pool-auto [data-conflict-include]").isVisible()), "phone: the conflict opens the sheet, with its buttons in reach");
+        await q.locator("#pool-auto [data-conflict-include]").click();
+        await q.locator("#pool-auto .pe-rollout").waitFor({ timeout: 15000 });
+        await c.close();
+      }
+    }
   }
 
   // First run: a Host with nothing to run, and a Host with no peers. Each gets its own browser context, so its pairing

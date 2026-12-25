@@ -240,3 +240,27 @@ test("names, hosts and reasons from a reply are escaped", () => {
   assert.doesNotMatch(html, /<script>|<b>|<p>[^<]|x"y/);
   assert.match(html, /a&lt;b&gt;/);
 });
+
+test("an edited Pool: every node has a handle, move up and down (the ends cannot) and remove, and a refused member is red with its sentence", () => {
+  const html = graphHTML(reply(), { layout: "wide", id: "t", edit: { invalid: new Map([["glimmer", "pool \"auto\" mixes chat models (inkling) with image models (glimmer)"]]) } });
+  assert.equal((html.match(/data-grip/g) || []).length, 4);
+  assert.match(html, /aria-label="Drag inkling to reorder"/);
+  assert.match(html, /data-move="-1" aria-label="Move inkling up" title="Move up" disabled/, "the first cannot move up");
+  assert.doesNotMatch(html, /data-move="-1" aria-label="Move glimmer up" title="Move up" disabled/);
+  assert.match(html, /data-move="1" aria-label="Move claude-sonnet-5-5 down" title="Move down" disabled/, "the last cannot move down");
+  assert.match(html, /aria-label="Remove coder-3d from auto"/);
+  assert.match(html, /data-member="glimmer" data-index="1"[^>]*data-invalid="1"/);
+  assert.match(html, /<span class="pg-pill bad">Invalid<\/span>/);
+  assert.match(html, /Invalid: pool &quot;auto&quot; mixes chat models/);
+  assert.doesNotMatch(graphHTML(reply(), { id: "t" }), /data-grip|data-invalid|data-editing/);
+});
+
+test("a tall node of an edited Pool leaves room for its controls, and the edges still leave from the top of it", () => {
+  const plain = graphModel(reply(), "tall");
+  const edit = graphModel(reply(), "tall", { invalid: new Map() });
+  const [a, b] = [plain.nodes[1], edit.nodes[1]];
+  assert.equal(b.box.h - a.box.h, 48);
+  assert.equal(b.box.mid - b.box.y, a.box.mid - a.box.y, "the edge meets the node where the content is");
+  assert.ok(edit.h > plain.h);
+  assert.equal(graphModel(reply(), "wide", { invalid: new Map() }).nodes[0].box.h, graphModel(reply(), "wide").nodes[0].box.h, "a wide node keeps its size: its controls sit in its margins");
+});

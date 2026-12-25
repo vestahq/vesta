@@ -35,7 +35,7 @@ const STANDINGS = {
 // the middle, the answer on the right. The tall layout (a phone) is all pixels: the request on top, the members
 // stacked, the answer at the bottom, and the branches leave a spine down the left.
 const WIDE = { req: [0, 14], mem: [44, 72], ans: [84, 100], fan: 24, labelX: 34, term: 78, row: 96, node: 84, pad: 14, step: 44, reqMin: 104, ansH: 104 };
-const TALL = { spine: 16, left: 44, termX: 36, reqH: 92, ansH: 92, node: 84, gap: 16, labelH: 36, labelGap: 6 };
+const TALL = { spine: 16, left: 44, termX: 36, reqH: 92, ansH: 92, node: 84, ctl: 48, gap: 16, labelH: 36, labelGap: 6 };
 
 const f = (n) => Math.round(n * 10) / 10;
 
@@ -153,25 +153,28 @@ function groupBadges(members) {
 }
 
 // graphModel places everything: boxes, curves, number circles, labels and terminals, in the units of layout ("wide":
-// x in percent, y in pixels; "tall": pixels). It reads only the reply.
-export function graphModel(reply, layout = "wide") {
+// x in percent, y in pixels; "tall": pixels). It reads only the reply, and edit when the Pool is being edited: edit.invalid
+// is a Map from a member's name to the sentence of the check that refuses it, which turns its node red. A tall node of an
+// edited Pool has a row of controls under it.
+export function graphModel(reply, layout = "wide", edit = null) {
   const members = reply.members ?? [];
   const lit = litMember(reply);
   const badges = groupBadges(members);
   const litIndex = members.findIndex((m) => m.member === lit);
   const nodes = members.map((m, i) => {
-    const [pill, tone] = pillOf(m, lit);
+    const invalid = edit?.invalid.get(m.member) ?? "";
+    const [pill, tone] = invalid ? ["Invalid", "bad"] : pillOf(m, lit);
     const where = m.kind === "provider" ? `plan ${m.plan}` : m.host || "no Host";
     return {
       key: m.member, index: i, rank: i + 1, where, name: m.kind === "provider" ? memberName(m.member) : m.member,
-      kind: m.kind, standing: m.standing, lit: m.member === lit, pill, tone, edge: edgeClass(m, lit), label: labelOf(m, lit),
+      kind: m.kind, standing: m.standing, lit: m.member === lit, pill, tone, edge: edgeClass(m, lit), label: labelOf(m, lit), invalid,
       checks: (m.checks ?? []).map((c) => ({ ...c, glyph: glyphOf(c.verdict) })),
       droppedBy: m.standing === "dropped" ? dropCheck(m)?.id ?? "" : "",
       group: badges.get(m.member) ?? null,
       pop: litIndex > i ? "up" : "down",
     };
   });
-  const model = { layout, lit, request: requestNode(reply), answer: answerNode(reply, lit), nodes, sentence: sentence(reply), pool: reply.pool };
+  const model = { layout, edit: Boolean(edit), lit, request: requestNode(reply), answer: answerNode(reply, lit), nodes, sentence: sentence(reply), pool: reply.pool };
   return layout === "tall" ? placeTall(model) : placeWide(model);
 }
 
@@ -216,16 +219,17 @@ function placeTall(model) {
   const sp = g.spine;
   model.req = { x: g.left, y: 0, h: g.reqH, cy: g.reqH / 2 };
   const rc = g.reqH / 2;
+  const nodeH = model.edit ? g.node + g.ctl : g.node;
   model.nodes.forEach((nd) => {
     const mid = y + g.node / 2;
     const join = mid - 26;
     const end = nd.lit ? g.left : g.termX;
-    nd.box = { x: g.left, y: f(y), h: g.node, mid: f(mid) };
+    nd.box = { x: g.left, y: f(y), h: nodeH, mid: f(mid) };
     nd.start = { x: sp, y: f(join) };
     nd.d = `M${sp},${f(join)} C${sp},${f(mid - 4)} ${sp + 10},${f(mid)} ${end},${f(mid)}`;
-    nd.labelAt = nd.label ? { x: g.left, y: f(y + g.node + g.labelGap) } : null;
+    nd.labelAt = nd.label ? { x: g.left, y: f(y + nodeH + g.labelGap) } : null;
     if (!nd.lit) nd.term = { x: g.termX, y: f(mid) };
-    y += g.node + (nd.label ? g.labelH : 0) + g.gap;
+    y += nodeH + (nd.label ? g.labelH : 0) + g.gap;
   });
   const ansTop = y - g.gap + g.gap * 1.5;
   const ca = ansTop + g.ansH / 2;
@@ -269,22 +273,32 @@ function nodeHTML(nd, ctx) {
   const changed = ctx.changed?.has(nd.key);
   const dot = changed ? `<i class="pg-dot" title="Its state differs from the real one: a what-if"><span class="sr">A what-if sets its state</span></i>` : "";
   const drop = nd.droppedBy ? `<p class="pg-popdrop">Dropped by ${esc(nd.checks.find((c) => c.id === nd.droppedBy)?.strategy ?? nd.droppedBy)}.</p>` : "";
-  return `<div class="pg-node" data-member="${esc(nd.key)}" data-standing="${esc(nd.standing)}" data-edge="${nd.edge}" data-pop="${nd.pop}"${nd.lit ? ` data-lit="1"` : ""}${changed ? ` data-differs="1"` : ""}${open ? ` data-open="1"` : ""} style="${boxStyle(ctx.layout, nd.box)}">` +
+  const bad = nd.invalid ? `<p class="pg-popdrop">Invalid: ${esc(nd.invalid)}</p>` : "";
+  const who = esc(nd.name);
+  const last = ctx.count - 1;
+  const ctl = ctx.edit
+    ? `<button type="button" class="pg-drag" data-grip aria-label="Drag ${who} to reorder" title="Drag to reorder"><i aria-hidden="true"></i></button>` +
+      `<div class="pg-btns"><button type="button" data-move="-1" aria-label="Move ${who} up" title="Move up"${nd.index === 0 ? " disabled" : ""}>▲</button>` +
+      `<button type="button" data-move="1" aria-label="Move ${who} down" title="Move down"${nd.index === last ? " disabled" : ""}>▼</button>` +
+      `<button type="button" data-remove aria-label="Remove ${who} from ${esc(ctx.pool)}" title="Remove from the Pool">✕</button></div>`
+    : "";
+  return `<div class="pg-node" data-member="${esc(nd.key)}" data-index="${nd.index}" data-standing="${esc(nd.standing)}" data-edge="${nd.edge}" data-pop="${nd.pop}"${nd.lit ? ` data-lit="1"` : ""}${nd.invalid ? ` data-invalid="1"` : ""}${changed ? ` data-differs="1"` : ""}${open ? ` data-open="1"` : ""} style="${boxStyle(ctx.layout, nd.box)}">` +
     `<div class="pg-top"><span class="pg-rank num">${nd.rank} · ${esc(nd.where)}</span><span class="pg-pill ${nd.tone}">${esc(nd.pill)}</span></div>` +
     `<button type="button" class="pg-name mono" aria-expanded="${open}" aria-controls="pgp-${id}">${esc(nd.name)}${dot}</button>` +
-    `<div class="pg-glyphs" aria-hidden="true">${glyphs}</div>${badge}` +
+    `<div class="pg-glyphs" aria-hidden="true">${glyphs}</div>${badge}${ctl}` +
     `<div class="pg-pop" id="pgp-${id}" role="region" aria-label="${esc(`What the checks say of ${nd.name}`)}"><button type="button" class="pg-close" aria-label="Close the checks">✕</button><h4 class="pg-poph mono">${esc(nd.name)}<span> · ${esc(nd.where)}</span></h4>` +
-    `${drop}<ul class="pg-checks">${checkRows(nd)}</ul>${ctx.extra ? ctx.extra(nd.key) : ""}</div></div>`;
+    `${bad}${drop}<ul class="pg-checks">${checkRows(nd)}</ul>${ctx.extra ? ctx.extra(nd.key) : ""}</div></div>`;
 }
 
 // graphHTML draws the graph of reply. opts.layout is "wide" or "tall", opts.open the member whose popover is pinned,
 // opts.extra a function from a member's name to html for the foot of its popover (already escaped), opts.changed the names
-// of the members whose state a what-if sets (each gets a dot), opts.id a prefix
-// that keeps element ids apart when several graphs are on one page.
+// of the members whose state a what-if sets (each gets a dot), opts.id a prefix that keeps element ids apart when several
+// graphs are on one page, opts.edit {invalid} that the Pool is being edited: each node gets its controls (a handle to
+// drag, move up and down, remove) and an invalid member is red.
 export function graphHTML(reply, opts = {}) {
   const layout = opts.layout === "tall" ? "tall" : "wide";
-  const m = graphModel(reply, layout);
-  const ctx = { layout, open: opts.open ?? "", extra: opts.extra, changed: opts.changed, id: esc(opts.id ?? "pg") };
+  const m = graphModel(reply, layout, opts.edit);
+  const ctx = { layout, open: opts.open ?? "", extra: opts.extra, changed: opts.changed, id: esc(opts.id ?? "pg"), edit: Boolean(opts.edit), count: m.nodes.length, pool: m.pool };
   const wide = layout === "wide";
   const edges = m.nodes.filter((n) => !n.lit);
   const litNode = m.nodes.find((n) => n.lit);
@@ -311,5 +325,5 @@ export function graphHTML(reply, opts = {}) {
   const terms = m.nodes.filter((n) => n.term).map((n) => `<span class="pg-term ${n.edge}" style="${pos(layout, n.term.x, n.term.y)}" aria-hidden="true">${n.edge === "dropped" ? "✕" : ""}</span>`).join("");
   const tail = m.sentence.endpoint ? `<p class="pg-endpoint fsub">${esc(m.sentence.endpoint)}</p>` : "";
   return `<p class="pg-sentence" data-answer="${esc(m.lit)}">${esc(m.sentence.text)}</p>${tail}` +
-    `<div class="pg pg-${layout}" data-layout="${layout}" style="height:${m.h}px" role="group" aria-label="${esc(`How a request flows through ${m.pool}`)}">${svg}${req}${nodes}${nums}${labels}${terms}${ans}</div>`;
+    `<div class="pg pg-${layout}" data-layout="${layout}"${opts.edit ? ` data-editing="1"` : ""} style="height:${m.h}px" role="group" aria-label="${esc(`How a request flows through ${m.pool}`)}">${svg}${req}${nodes}${nums}${labels}${terms}${ans}</div>`;
 }

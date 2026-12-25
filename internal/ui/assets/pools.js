@@ -3,13 +3,20 @@
 // bar, and the what-if switches in each member's popover); what the newest requests
 // resolved to and the reason the Pool recorded, and who sends to it (the Harnesses' Roles and the Clients that asked).
 // What the Pools view knows of a member beyond the dry run (its requests, steps and Exams) is in the foot of the popover
-// of its node. The data is GET /pools?fleet=1. The exported helpers at the top are pure, for jstest.
-import { ApiError, get, post } from "./api.js";
+// of its node. The data is GET /pools?fleet=1. A Pool this Host's Cookbook holds can be edited on its graph (pooledit.js has
+// the pure part): the nodes get their controls, the lit path follows the Pool as edited (the explain route's `pool`), the
+// dry run of POST /pools/edit is the validation, and a save leaves a strip of where each Host is on the Cookbook. The
+// exported helpers at the top are pure, for jstest.
+import { ApiError, currentHost, get, getOn, post } from "./api.js";
 import { colorVar } from "./colors.js";
 import { compact, esc, num, stamp, unixSec } from "./format.js";
 import { graphHTML, sentence } from "./poolgraph.js";
 import { replayBody, replayKey, stripHTML, vsHTML } from "./poolreplay.js";
 import { change, changedMembers, emptyWhatIf, peerNote, resetMember, scenarioHTML, scenarioOf, setSwitch, tokensAt, whatIfBody, whatIfCount, whatIfHTML, whatIfNote, winnerLine } from "./poolscenario.js";
+import {
+  addMember, canSave, memberKey, draftOf, editBarHTML, editBody, moveMember, poolOf, problemNodes, removeMember, rolloutDone, rolloutEntry, rolloutHTML,
+  sameDraft, withMinVerdicts, withStepMode, withUnknown,
+} from "./pooledit.js";
 import { examStatusText, examTone, poolReasonText, skipText } from "./reasons.js";
 import { clientLabel, providerName } from "./requests.js";
 
@@ -48,14 +55,16 @@ export const PRESETS = [
 ];
 
 // explainBody is the POST /pools/explain body that tries scenario sc (a preset, or what the bar's controls made of one: a
-// shape and who asks) on pool (an entry of GET /pools). extra.whatIf is the state to read in place of the Host's and
-// extra.fresh asks the peers again.
+// shape and who asks) on pool (an entry of GET /pools). extra.whatIf is the state to read in place of the Host's,
+// extra.fresh asks the peers again, and extra.draft is a Pool as edited and not saved (pooledit.js): the request is
+// decided over that Pool in place of the Cookbook's.
 export function explainBody(pool, sc, extra = {}) {
   const { harness, role } = sc.client;
   const points = (pool.roles || []).some((r) => r.harness === harness && r.role === role);
   const body = { model: pool.name, shape: { ...sc.shape }, client: harness ? (points ? { harness, role } : { harness }) : {} };
   if (extra.whatIf) body.what_if = extra.whatIf;
   if (extra.fresh) body.fresh = true;
+  if (extra.draft) body.pool = poolOf(extra.draft);
   return body;
 }
 
@@ -198,9 +207,9 @@ export function stepHTML(pool) {
 
 // graphSlotHTML is a Pool's graph for the result of its dry run: the graph, a notice when the dry run failed, or
 // "Resolving…" while it has not answered. index keeps the ids of several graphs on a page apart; opts.layout is "wide" or
-// "tall", opts.open the member whose popover is pinned and opts.whatIf the Pool's what-if state (poolscenario.js): its
-// switches are in the popovers, a dot is on each member it changes, and a note under the graph says so. result.real is the
-// reply without what-if, which says what is real.
+// "tall", opts.open the member whose popover is pinned, opts.whatIf the Pool's what-if state (poolscenario.js): its
+// switches are in the popovers, a dot is on each member it changes, and a note under the graph says so, and opts.edit
+// {invalid} that the Pool is being edited. result.real is the reply without what-if, which says what is real.
 export function graphSlotHTML(pool, index, result, opts = {}) {
   if (!result) return `<p class="fsub pg-wait" role="status">Resolving…</p>`;
   if (result.error) return `<p class="pnotice bad" role="status">Could not try this request on ${esc(pool.name)}: ${esc(result.error)}</p>`;
@@ -210,13 +219,15 @@ export function graphSlotHTML(pool, index, result, opts = {}) {
   const real = whatIfCount(state) ? result.real : reply;
   const memberOf = (name) => reply.members.find((m) => m.member === name);
   const extra = (name) => memberExtraHTML(byName.get(name)) + (memberOf(name) ? whatIfHTML(state, memberOf(name), reply, real, pool.name) : "");
-  return graphHTML(reply, { layout: opts.layout, open: opts.open, id: `pg${index}`, extra, changed: changedMembers(state, reply, real) }) +
+  return graphHTML(reply, { layout: opts.layout, open: opts.open, id: `pg${index}`, extra, changed: changedMembers(state, reply, real), edit: opts.edit }) +
     whatIfNote(state, pool.name);
 }
 
 // poolHTML is one Pool's section; focus is the Pool the URL names, confirm the Pool whose proposed order asks to be
-// written, graph the html of its graph (graphSlotHTML).
-export function poolHTML(pool, focus = "", confirm = "", graph = "", replay = "") {
+// written, graph the html of its graph (graphSlotHTML), replay the html of its strip of recent requests. edit says what the Pool's editing looks like: {can} when it may be
+// edited (its button), {why} the sentence for a Pool that may not, {editing} while it is, and {slot} the html under the
+// graph: the edit bar, or the strip of Hosts after a save.
+export function poolHTML(pool, focus = "", confirm = "", graph = "", replay = "", edit = {}) {
   const roles = (pool.roles || []).length
     ? `<ul class="plain who-roles">${pool.roles.map((c) => roleHTML(c, pool.kept)).join("")}</ul>`
     : `<p class="fsub">No Role points at this Pool: no Harness takes a model from it for a Role.</p>`;
@@ -229,27 +240,60 @@ export function poolHTML(pool, focus = "", confirm = "", graph = "", replay = ""
   const advice = (pool.advice || []).length ? `<ul class="plain advice">${pool.advice.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : "";
   const reserve = pool.reserve ? `<span class="chip" title="This Pool may spend the quota a Plan keeps for the main session">reserve</span>` : "";
   const id = esc(pool.name);
-  return `<section class="card panel pool${focus === pool.name ? " focus" : ""}" id="pool-${id}" data-pool="${id}" aria-labelledby="pool-h-${id}">` +
-    `<div class="panel-head"><h2 id="pool-h-${id}" tabindex="-1" class="mono">${id}</h2>${reserve}<span class="fsub psum">${esc(poolSummary(pool))}</span></div>` +
-    `<div class="pg-slot" data-pool="${id}">${graph}</div>${replay}` +
+  const tool = edit.editing ? `<span class="chip pe-chip" data-editing-chip>Editing</span>`
+    : edit.can ? `<button type="button" class="btn sm pe-start" data-edit-start data-pool="${id}"${edit.busy ? ` disabled title="Finish editing ${esc(edit.busy)} first"` : ""}>Edit ${id}</button>`
+    : edit.why ? `<span class="fsub pe-note" data-edit-why>${esc(edit.why)}</span>` : "";
+  return `<section class="card panel pool${focus === pool.name ? " focus" : ""}" id="pool-${id}" data-pool="${id}"${edit.editing ? ` data-editing="1"` : ""} aria-labelledby="pool-h-${id}">` +
+    `<div class="panel-head"><h2 id="pool-h-${id}" tabindex="-1" class="mono">${id}</h2>${reserve}${tool}<span class="fsub psum">${esc(poolSummary(pool))}</span></div>` +
+    `<div class="pg-slot" data-pool="${id}">${graph}</div>${replay}<div class="pe-slot" data-pool="${id}">${edit.slot || ""}</div>` +
     `<div class="pool-grid"><div class="pool-who"><h3 class="sub-h">Sent by</h3>${roles}</div><div class="pool-who"><h3 class="sub-h">Clients, last 7 days</h3>${clients}</div></div>` +
-    `${stepHTML(pool)}<h3 class="sub-h">Newest requests</h3>${recent}${advice}${orderHTML(pool, confirm === pool.name)}</section>`;
+    `${stepHTML(pool)}<h3 class="sub-h">Newest requests</h3>${recent}${advice}${edit.editing ? "" : orderHTML(pool, confirm === pool.name)}</section>`;
+}
+
+// presetsHTML is the segmented row of requests to try, one pressed.
+export function presetsHTML(selected) {
+  return `<div class="seg" role="group" aria-label="Request to try on every Pool">` +
+    PRESETS.map((p) => `<button type="button" data-preset="${p.id}" aria-pressed="${p.id === selected}">${esc(p.label)}</button>`).join("") + `</div>`;
 }
 
 // ---- the view ----
 
 const TALL_MEDIA = "(max-width: 760px)"; // the graph is drawn tall, down a spine, at or under this width
-const view = { visible: false, data: null, seq: 0, focus: "", confirm: "", scenario: scenarioOf(PRESETS[0]), whatIf: {}, sheet: false, graphs: {}, runs: {}, open: null, replay: null };
 const RERUN_AFTER = 150; // ms a change waits for the next one before the dry run is asked again
+const ROLLOUT_EVERY_MS = 3000; // how often the strip asks the Hosts again while one still waits
+const ROLLOUT_POLLS = 40; // and how many times: two minutes
+const view = {
+  visible: false, data: null, seq: 0, focus: "", confirm: "", scenario: scenarioOf(PRESETS[0]), whatIf: {}, sheet: false, graphs: {}, runs: {}, open: null, replay: null,
+  edit: null, // the Pool being edited, one at a time: see startEdit
+  rollout: null, // after a save: {pool, commit, pushError, entries, pending}
+  refocus: null, // where the keyboard goes once the graph is drawn again
+};
 let notify = () => {};
 let fail = () => {};
 
 const layoutNow = () => (typeof matchMedia === "function" && matchMedia(TALL_MEDIA).matches ? "tall" : "wide");
 const poolsOf = () => view.data?.data?.pools || [];
+const cookbookOf = () => view.data?.data?.cookbook || null;
+const editOf = (name) => (view.edit?.pool === name ? view.edit : null);
+
+// editAccess says whether a Pool may be edited here: only this Host's view of its own Cookbook, and only a Pool its
+// pools.json holds. {can}, {why} (a sentence for a Pool that may not), or {} when this view never edits.
+function editAccess(name) {
+  const cb = cookbookOf();
+  if (currentHost() !== "" || !cb) return {};
+  if (cb.pools_base?.[name] && cb.pools?.[name]) return { can: true };
+  return { why: "Not in this Host's vesta/pools.json: it comes from a Registry or another Host. Copy it into the Cookbook's pools.json to edit it." };
+}
+
+// editOpts is what the graph needs of an edit: the members the check refuses.
+function editOpts(e) {
+  if (!e) return undefined;
+  return { invalid: e.check.state === "invalid" ? problemNodes(e.check.problems, e.draft.members) : new Map() };
+}
 
 // graphOf is a Pool's graph as the view holds it now.
 function graphOf(pool, i) {
-  return graphSlotHTML(pool, i, view.graphs[pool.name], { layout: layoutNow(), open: view.open?.pool === pool.name ? view.open.member : "", whatIf: view.whatIf[pool.name] });
+  return graphSlotHTML(pool, i, view.graphs[pool.name], { layout: layoutNow(), open: view.open?.pool === pool.name ? view.open.member : "", whatIf: view.whatIf[pool.name], edit: editOpts(editOf(pool.name)) });
 }
 
 // barHTML is the scenario bar for what the view holds now: the winner sentence under the presets is the answer of the Pool
@@ -300,9 +344,28 @@ function setReplay(pool, key) {
   }
 }
 
+// sentenceOf is what the Pool's graph says answers, for the phone's sheet.
+function sentenceOf(name) {
+  const reply = view.graphs[name]?.reply;
+  return reply ? sentence(reply).text : "";
+}
+
+// slotOf is the html under a Pool's graph: the edit bar while it is edited, else the strip of Hosts after its save.
+function slotOf(name) {
+  const e = editOf(name);
+  if (e) return editBarHTML(e, { sentence: sentenceOf(name), presets: presetsHTML(view.replay ? "" : view.scenario.preset) });
+  return view.rollout?.pool === name ? rolloutHTML(view.rollout) : "";
+}
+
+function editFor(pool) {
+  const e = editOf(pool.name);
+  return { ...editAccess(pool.name), editing: Boolean(e), busy: view.edit && !e ? view.edit.pool : "", slot: slotOf(pool.name) };
+}
+
 function render() {
   const el = $("pools-body");
   const d = view.data;
+  el.toggleAttribute("data-editing", Boolean(view.edit));
   if (!d) {
     el.innerHTML = `<p class="empty"><span class="empty-p">Loading…</span></p>`;
     return;
@@ -317,21 +380,50 @@ function render() {
     ? `<p class="pnotice" role="status">No answer from ${lost.map((p) => esc(p.reason ? `${p.name} (${p.reason})` : p.name)).join(", ")}: their members and requests are left out.</p>`
     : "";
   el.innerHTML = notes + (pools.length
-    ? barHTML() + pools.map((p, i) => poolHTML(p, view.focus, view.confirm, graphOf(p, i), replayHTML(p))).join("")
+    ? barHTML() + pools.map((p, i) => poolHTML(p, view.focus, view.confirm, graphOf(p, i), replayHTML(p), editFor(p))).join("")
     : `<p class="empty"><span class="empty-h">No Pools</span><span class="empty-p">The Cookbook's vesta/pools.json lists each Pool and its members in order: Aliases, and a Provider's models through a Plan.</span></p>`);
 }
 
-// paintGraph draws one Pool's graph again, in place: the rest of the view, and a popover the reader has open, stay.
-function paintGraph(name) {
+const slotEl = (cls, name) => [...$("pools-body").querySelectorAll(cls)].find((el) => el.dataset.pool === name);
+
+// editControl names the editing control of a node that has the keyboard, so it can be found again once the graph is drawn.
+function editControl(el) {
+  const node = el?.closest?.(".pg-node");
+  if (!node?.closest(".pg-slot")) return null;
+  const sel = el.hasAttribute("data-grip") ? "[data-grip]" : el.hasAttribute("data-remove") ? "[data-remove]" : el.hasAttribute("data-move") ? `[data-move="${el.dataset.move}"]` : "";
+  return sel ? { member: node.dataset.member, sel } : null;
+}
+
+// focusNode puts the keyboard on control `sel` of the node of `member`, or on its handle when that control is off (the first
+// node cannot move up), or on Add a member when the node is gone.
+function focusNode(slot, pool, member, sel) {
+  const node = member ? [...slot.querySelectorAll(".pg-node")].find((n) => n.dataset.member === member) : null;
+  const to = node?.querySelector(sel);
+  if (to && !to.disabled) to.focus();
+  else (node?.querySelector("[data-grip]") ?? slotEl(".pe-slot", pool)?.querySelector("[data-edit-add]"))?.focus();
+}
+
+// paintGraph draws one Pool's graph again, in place: the rest of the view, and a popover the reader has open, stay, and so
+// does the keyboard on a what-if switch or an editing control. When the dry run answered (`answered`) the keyboard goes where
+// view.refocus says (a member removed, or one moved): the graph just drawn is the one it is for.
+function paintGraph(name, answered = false) {
   const i = poolsOf().findIndex((p) => p.name === name);
-  const slot = [...$("pools-body").querySelectorAll(".pg-slot")].find((el) => el.dataset.pool === name);
+  const slot = slotEl(".pg-slot", name);
   if (i < 0 || !slot) return;
-  // A switch of a what-if keeps the keyboard where it was: the graph is drawn again under it.
   const was = document.activeElement;
   const key = was?.dataset?.whatif && slot.contains(was) ? [was.dataset.member, was.dataset.whatif] : null;
+  const had = editControl(was);
   slot.innerHTML = graphOf(poolsOf()[i], i);
   if (key) [...slot.querySelectorAll("[data-whatif]")].find((el) => el.dataset.member === key[0] && el.dataset.whatif === key[1])?.focus({ preventScroll: true });
   paintVs(name);
+  const bar = slotEl(".pe-slot", name)?.querySelector(".pe-sentence");
+  if (bar) bar.textContent = sentenceOf(name);
+  if (had) focusNode(slot, name, had.member, had.sel);
+  const go = view.refocus;
+  if (answered && go && go.pool === name) {
+    view.refocus = null;
+    focusNode(slot, name, go.member, go.sel);
+  }
   paintStatus();
 }
 
@@ -366,20 +458,28 @@ function paintBar() {
   next?.focus({ preventScroll: true });
 }
 
+// onlyMembers is a Pool's what-if state without the members the Pool as edited no longer has: the dry run refuses one that is none.
+function onlyMembers(state, names) {
+  if (!state) return state;
+  return { ...state, members: Object.fromEntries(Object.entries(state.members).filter(([k]) => names.includes(k))) };
+}
+
 // explainOne tries the scenario on a Pool, with its what-if state; with a what-if it also asks without, which is what the
-// switches and the dots compare with. A Pool's answer to a scenario the reader has since replaced is dropped. fresh asks
-// the peers again, not from their cached state.
+// switches and the dots compare with. While the Pool is edited both are decided over the Pool as edited, not saved. A Pool's
+// answer to a scenario the reader has since replaced is dropped. fresh asks the peers again, not from their cached state.
 async function explainOne(p, fresh = false) {
   const run = (view.runs[p.name] = (view.runs[p.name] || 0) + 1);
-  const what = whatIfBody(view.whatIf[p.name]);
+  const draft = editOf(p.name)?.draft ?? null;
+  const what = whatIfBody(draft ? onlyMembers(view.whatIf[p.name], draft.members.map(memberKey)) : view.whatIf[p.name]);
   const rec = replayOf(p);
   const key = rec ? view.replay.key : "";
+  const over = (b) => (draft ? { ...b, pool: poolOf(draft) } : b);
   const body = rec ? { ...replayBody(p, rec), ...(what ? { what_if: what } : {}), ...(fresh ? { fresh: true } : {}) } : explainBody(p, view.scenario, { whatIf: what, fresh });
   let result;
   try {
     const [reply, real] = await Promise.all([
-      post("/pools/explain", body),
-      what ? post("/pools/explain", rec ? replayBody(p, rec) : explainBody(p, view.scenario)).catch(() => undefined) : undefined,
+      post("/pools/explain", over(body)),
+      what ? post("/pools/explain", over(rec ? replayBody(p, rec) : explainBody(p, view.scenario))).catch(() => undefined) : undefined,
     ]);
     result = { key, reply, real };
   } catch (err) {
@@ -387,7 +487,7 @@ async function explainOne(p, fresh = false) {
   }
   if (run !== view.runs[p.name]) return;
   view.graphs[p.name] = result;
-  paintGraph(p.name);
+  paintGraph(p.name, true);
 }
 
 // explainAll tries the scenario on every Pool at once; each graph is drawn when its own answer arrives.
@@ -429,6 +529,22 @@ function pruneWhatIf() {
   }
 }
 
+// focusKey names the control that has the keyboard inside the edit bar, so it can be found again once the bar is drawn.
+function focusKey(el) {
+  if (!el?.closest?.(".pe")) return "";
+  const attr = [...el.attributes].find((a) => a.name.startsWith("data-"));
+  return attr ? `${el.tagName.toLowerCase()}[${attr.name}${attr.value ? `="${attr.value}"` : ""}]` : "";
+}
+
+// paintEdit draws a Pool's slot again (its edit bar, or the strip of Hosts), keeping the keyboard where it was.
+function paintEdit(name) {
+  const slot = slotEl(".pe-slot", name);
+  if (!slot) return;
+  const key = focusKey(document.activeElement);
+  slot.innerHTML = slotOf(name);
+  if (key) slot.querySelector(key)?.focus();
+}
+
 async function refresh() {
   const seq = ++view.seq;
   let result;
@@ -461,8 +577,10 @@ export async function showPools() {
   view.graphs = {};
   view.open = null;
   $("pools-body").removeAttribute("data-sheet");
+  if (!view.rollout?.pending) view.rollout = null;
   render();
   await refresh();
+  if (view.rollout?.pending) void pollRollout(view.rollout);
 }
 
 export function hidePools() {
@@ -489,6 +607,8 @@ export function setPoolsHost() {
   view.data = null;
   view.graphs = {};
   view.open = null;
+  view.edit = null;
+  view.rollout = null;
   $("pools-body").removeAttribute("data-sheet");
   render();
 }
@@ -505,6 +625,303 @@ async function writeOrder(name) {
     fail(`Could not write the order: ${err.message}`);
   }
   await refresh();
+}
+
+// ---- editing ----
+
+// startEdit opens a Pool for editing: the draft is the Pool as the Cookbook's file holds it, and `base` the hash of that
+// entry, which the save names so that a change made meanwhile (another tab, a pull) is refused.
+function startEdit(name) {
+  const cb = cookbookOf();
+  if (view.edit || !cb?.pools?.[name]) return;
+  const spec = draftOf(cb.pools[name]);
+  view.edit = { pool: name, base: cb.pools_base[name], spec, draft: draftOf(cb.pools[name]), candidates: null, picker: false, sheet: false, saving: false,
+    check: { state: "idle", problems: [], diff: "", message: "" }, conflict: null, live: "", seq: 0 };
+  if (view.rollout?.pool === name) view.rollout = null;
+  render();
+  const phone = layoutNow() === "tall";
+  if (phone) slotEl(".pool", name)?.scrollIntoView({ block: "start" });
+  slotEl(".pe-slot", name)?.querySelector("[data-edit-add]")?.focus({ preventScroll: phone });
+}
+
+// stopEdit closes the editing of the Pool, with its draft; the graph goes back to the Pool as saved.
+function stopEdit(name, then = "") {
+  view.edit = null;
+  render();
+  void explainOne(poolsOf().find((p) => p.name === name) ?? { name });
+  if (then) notify(then);
+  slotEl(".pool", name)?.querySelector("[data-edit-start]")?.focus();
+}
+
+// changeDraft applies a change of the draft: the graph is tried again over the new Pool and the check runs again.
+function changeDraft(e, draft, live) {
+  e.draft = draft;
+  e.conflict = null;
+  e.live = live;
+  e.check = { state: "checking", problems: [], diff: "", message: "" };
+  paintEdit(e.pool);
+  paintGraph(e.pool);
+  const pool = poolsOf().find((p) => p.name === e.pool);
+  if (pool) void explainOne(pool);
+  void dryRun(e);
+}
+
+// dryRun is the validation: POST /pools/edit with dry, what `vesta cookbook check` says of the Pool as edited and the
+// change it would make. An answer to a draft the reader has since changed is dropped.
+async function dryRun(e) {
+  const seq = ++e.seq;
+  let check;
+  try {
+    const r = await post("/pools/edit", editBody(e.pool, e.base, e.draft, { dry: true }));
+    check = (r.problems || []).length ? { state: "invalid", problems: r.problems, diff: r.diff || "", message: "" } : { state: "valid", problems: [], diff: r.diff || "", message: "" };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) throw err;
+    check = refusal(e, err);
+  }
+  if (seq !== e.seq || view.edit !== e) return;
+  e.check = check;
+  paintEdit(e.pool);
+  paintGraph(e.pool);
+  slotEl(".pe-slot", e.pool)?.querySelector(".pe-conflict")?.scrollIntoView({ block: "nearest" });
+}
+
+// refusal files a failed edit call: a Pool that changed meanwhile, a check that failed, or any other failure.
+function refusal(e, err) {
+  const now = err.body?.now;
+  if (err.status === 409 && err.code === "stale") {
+    e.conflict = { code: "stale", pool: now?.pool, base: now?.base };
+    e.sheet = true;
+    return { state: "stale", problems: [], diff: "", message: `${e.pool} is out of date: Save is off until you reload it.` };
+  }
+  if (err.status === 400 && Array.isArray(err.body?.problems) && err.body.problems.length) return { state: "invalid", problems: err.body.problems, diff: "", message: "" };
+  return { state: "error", problems: [], diff: "", message: `Could not check the change: ${err.message}` };
+}
+
+// save writes the Pool as edited to the Cookbook. A file with uncommitted changes is not written over: the panel shows them.
+async function save(e, include = false) {
+  if (e.saving || (!include && !canSave(e))) return;
+  e.saving = true;
+  e.conflict = null;
+  paintEdit(e.pool);
+  let reply;
+  try {
+    reply = await post("/pools/edit", editBody(e.pool, e.base, e.draft, { include }));
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) throw err;
+    e.saving = false;
+    if (view.edit !== e) return;
+    if (err.status === 409 && err.code === "local_changes") {
+      e.conflict = { code: "local_changes", diff: err.body?.now?.diff || "" };
+      e.sheet = true;
+    } else e.check = refusal(e, err);
+    paintEdit(e.pool);
+    paintGraph(e.pool);
+    slotEl(".pe-slot", e.pool)?.querySelector(".pe-conflict")?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  if (view.edit !== e) return;
+  const name = e.pool;
+  view.rollout = { pool: name, commit: reply.commit || "", pushError: reply.push_error || "", entries: [], pending: Boolean(reply.commit) };
+  if (reply.push_error) fail(`Saved on this Host, not pushed: ${reply.push_error}`);
+  else if (reply.reload_error) fail(`Saved, but this Host could not load it yet: ${reply.reload_error}`);
+  view.edit = null;
+  const ro = view.rollout;
+  await refresh();
+  if (!reply.push_error && !reply.reload_error) notify(reply.commit ? `${name} saved to the Cookbook` : `${name} already held this change`);
+  slotEl(".pool", name)?.querySelector("[data-edit-start]")?.focus();
+  if (ro.pending) void pollRollout(ro);
+  else paintEdit(name);
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// pollRollout asks every Host where it is on the Cookbook (GET /metrics: its head, its Catalog error) until each is on the
+// commit that was saved, or for two minutes; the strip under the Pool is drawn each time.
+async function pollRollout(ro) {
+  let hosts;
+  try {
+    hosts = await get("/hosts");
+  } catch {
+    hosts = [];
+  }
+  if (!hosts.length) hosts = [{ name: view.data?.data?.host || "this Host", self: true }];
+  for (let i = 0; i < ROLLOUT_POLLS && view.rollout === ro && view.visible; i++) {
+    ro.entries = await Promise.all(hosts.map(async (h) => {
+      try {
+        const { data } = await getOn(h.self ? "" : h.name, "/metrics");
+        return rolloutEntry(h.name, data, null, ro.commit);
+      } catch (err) {
+        return rolloutEntry(h.name, null, err, ro.commit);
+      }
+    }));
+    if (view.rollout !== ro) return;
+    ro.pending = !rolloutDone(ro.entries);
+    paintEdit(ro.pool);
+    if (!ro.pending) return;
+    await wait(ROLLOUT_EVERY_MS);
+  }
+  if (view.rollout === ro) {
+    ro.pending = false;
+    paintEdit(ro.pool);
+  }
+}
+
+// loadCandidates reads what may join the Pool being edited, for the picker.
+async function loadCandidates(e) {
+  e.candidates = null;
+  try {
+    e.candidates = await get(`/pools/candidates?pool=${encodeURIComponent(e.pool)}`);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) throw err;
+    e.candidates = { error: err.message };
+  }
+  if (view.edit !== e || !e.picker) return;
+  paintEdit(e.pool);
+  const slot = slotEl(".pe-slot", e.pool);
+  slot?.querySelector(".pe-cand:not([disabled])")?.focus({ preventScroll: true });
+  slot?.querySelector(".pe-picker")?.scrollIntoView({ block: "nearest" });
+}
+
+function openPicker(e) {
+  e.picker = !e.picker;
+  paintEdit(e.pool);
+  if (e.picker) void loadCandidates(e);
+}
+
+function closePicker(e, focus = false) {
+  if (!e.picker) return;
+  e.picker = false;
+  paintEdit(e.pool);
+  if (focus) slotEl(".pe-slot", e.pool)?.querySelector("[data-edit-add]")?.focus();
+}
+
+// memberAt is the index in the draft of the member a node shows.
+const memberAt = (e, key) => e.draft.members.findIndex((m) => (typeof m === "string" ? m : `${m.plan}:${m.model}`) === key);
+
+// move puts the member of node `key` at place `to`; it names the move for a screen reader.
+function move(e, key, to, sel) {
+  const from = memberAt(e, key);
+  const next = moveMember(e.draft, from, to);
+  if (next === e.draft) return;
+  view.refocus = { pool: e.pool, member: key, sel };
+  changeDraft(e, next, `${key.split(":").pop()} moved to position ${to + 1} of ${next.members.length}.`);
+}
+
+// editClick runs a click on an editing control and says whether it was one.
+function editClick(e, ev) {
+  const t = ev.target;
+  const start = t.closest?.("[data-edit-start]");
+  if (start) {
+    startEdit(start.dataset.pool);
+    return true;
+  }
+  const ed = view.edit;
+  if (!ed) return false;
+  if (ed.picker && !t.closest?.(".pe-add")) closePicker(ed);
+  const node = t.closest?.(".pg-node");
+  const key = node?.dataset.member;
+  const mv = t.closest?.("[data-move]");
+  if (mv && key !== undefined) {
+    const from = memberAt(ed, key);
+    move(ed, key, from + Number(mv.dataset.move), mv.dataset.move === "1" ? "[data-move='1']" : "[data-move='-1']");
+    return true;
+  }
+  if (t.closest?.("[data-remove]") && key !== undefined) {
+    const i = memberAt(ed, key);
+    const next = removeMember(ed.draft, i);
+    const after = next.members[Math.min(i, next.members.length - 1)];
+    view.refocus = { pool: ed.pool, member: after ? (typeof after === "string" ? after : `${after.plan}:${after.model}`) : "", sel: "[data-remove]" };
+    changeDraft(ed, next, `${key} removed from ${ed.pool}.`);
+    return true;
+  }
+  if (t.closest?.("[data-grip]")) return true;
+  const b = t.closest?.(".pe button");
+  if (!b) return false;
+  if (b.hasAttribute("data-edit-add")) openPicker(ed);
+  else if (b.hasAttribute("data-edit-add-close")) closePicker(ed, true);
+  else if (b.hasAttribute("data-add-alias") || b.hasAttribute("data-add-plan")) {
+    const next = addMember(ed.draft, b.hasAttribute("data-add-alias") ? { alias: b.dataset.addAlias } : { plan: b.dataset.addPlan, model: b.dataset.addModel });
+    ed.picker = false;
+    changeDraft(ed, next, `${b.hasAttribute("data-add-alias") ? b.dataset.addAlias : b.dataset.addModel} added to ${ed.pool} as member ${next.members.length}.`);
+    slotEl(".pe-slot", ed.pool)?.querySelector("[data-edit-add]")?.focus();
+  } else if (b.hasAttribute("data-edit-step")) changeDraft(ed, withStepMode(ed.draft, b.dataset.editStep), `Step Strategy: ${b.textContent}.`);
+  else if (b.hasAttribute("data-edit-unknown")) changeDraft(ed, withUnknown(ed.draft, b.dataset.editUnknown), `A member with no evidence is ${b.dataset.editUnknown === "drop" ? "dropped" : "kept"}.`);
+  else if (b.hasAttribute("data-edit-save")) void save(ed);
+  else if (b.hasAttribute("data-edit-discard")) stopEdit(ed.pool, sameDraft(ed.draft, ed.spec) ? "" : `Discarded the changes to ${ed.pool}`);
+  else if (b.hasAttribute("data-edit-sheet")) {
+    ed.sheet = !ed.sheet;
+    paintEdit(ed.pool);
+  } else if (b.hasAttribute("data-conflict-include")) void save(ed, true);
+  else if (b.hasAttribute("data-conflict-leave")) {
+    ed.conflict = null;
+    paintEdit(ed.pool);
+  } else if (b.hasAttribute("data-conflict-reload")) reloadEdit(ed);
+  else return false;
+  return true;
+}
+
+// reloadEdit takes the Pool as the file holds it now: its newest entry replaces the draft, and the change is redone from there.
+async function reloadEdit(e) {
+  await refresh();
+  const cb = cookbookOf();
+  if (view.edit !== e || !cb?.pools?.[e.pool]) return;
+  e.base = cb.pools_base[e.pool];
+  e.spec = draftOf(cb.pools[e.pool]);
+  changeDraft(e, draftOf(cb.pools[e.pool]), `${e.pool} reloaded.`);
+}
+
+// ---- dragging a member ----
+
+// A drag lifts the node with its handle: it follows the pointer, a dashed line shows where it will land, and letting go
+// there moves the member. Escape or a cancelled pointer puts it back. The buttons are the keyboard's way.
+let drag = null;
+
+function dragStart(ev) {
+  const grip = ev.target.closest?.("[data-grip]");
+  const e = view.edit;
+  if (!grip || !e || (ev.button ?? 0) !== 0) return;
+  const node = grip.closest(".pg-node");
+  const graph = node.closest(".pg");
+  const nodes = [...graph.querySelectorAll(".pg-node")];
+  const rects = nodes.map((n) => n.getBoundingClientRect());
+  const from = nodes.indexOf(node);
+  const line = document.createElement("div");
+  line.className = "pg-insert";
+  line.hidden = true;
+  graph.append(line);
+  drag = { e, key: node.dataset.member, node, graph, nodes, rects, from, to: from, y0: ev.clientY, line, id: ev.pointerId, grip };
+  grip.setPointerCapture?.(ev.pointerId);
+  node.setAttribute("data-lifted", "1");
+  ev.preventDefault();
+}
+
+function dragMove(ev) {
+  if (!drag || ev.pointerId !== drag.id) return;
+  const { rects, from, graph, line } = drag;
+  const dy = ev.clientY - drag.y0;
+  drag.node.style.transform = `translateY(${dy}px)`;
+  const mid = rects[from].top + rects[from].height / 2 + dy;
+  const others = rects.filter((_, i) => i !== from);
+  const to = others.filter((r) => r.top + r.height / 2 < mid).length;
+  drag.to = to;
+  const g = graph.getBoundingClientRect();
+  const at = to < others.length ? others[to].top - 7 : others[others.length - 1].bottom + 7;
+  const ref = others[Math.min(to, others.length - 1)];
+  line.style.top = `${at - g.top}px`;
+  line.style.left = `${ref.left - g.left}px`;
+  line.style.width = `${ref.width}px`;
+  line.hidden = to === from;
+}
+
+function dragEnd(ev, cancel = false) {
+  if (!drag || (ev && ev.pointerId !== drag.id)) return;
+  const d = drag;
+  drag = null;
+  d.node.removeAttribute("data-lifted");
+  d.node.style.transform = "";
+  d.line.remove();
+  if (cancel || d.to === d.from || view.edit !== d.e) return;
+  move(d.e, d.key, d.to, "[data-grip]");
 }
 
 // pin opens the popover of node (a .pg-node), or closes it when it is the one open; no node closes the open one. The
@@ -579,6 +996,7 @@ export function initPools(deps) {
     if (e.target.closest?.(".pg-close")) return void pin(null);
     const reset = e.target.closest?.("[data-whatif-reset],[data-whatif-reset-all]");
     if (reset) return void resetWhatIf(reset);
+    if (editClick(e, e)) return;
     const node = e.target.closest?.(".pg-node");
     if (node || view.open) {
       if (!e.target.closest?.(".pg-pop")) pin(node);
@@ -590,6 +1008,7 @@ export function initPools(deps) {
       view.scenario = scenarioOf(PRESETS.find((p) => p.id === b.dataset.preset) ?? PRESETS[0]);
       clearReplay();
       paintBar();
+      if (view.edit) paintEdit(view.edit.pool);
       return void rerun();
     }
     if (b.hasAttribute("data-replay")) {
@@ -619,6 +1038,11 @@ export function initPools(deps) {
   });
   body.addEventListener("change", (e) => {
     const el = e.target;
+    const verdicts = el.closest?.("[data-edit-verdicts]");
+    if (verdicts && view.edit) {
+      const next = withMinVerdicts(view.edit.draft, verdicts.value);
+      return void changeDraft(view.edit, next, `${next.min_verdicts || 5} judged pairs make a group evidence.`);
+    }
     if (el.dataset?.whatif) return void setWhatIf(el);
     const field = el.dataset?.sc;
     if (!field || field === "tokens") return;
@@ -636,6 +1060,10 @@ export function initPools(deps) {
     const node = e.target.closest?.(".pg-node");
     if (!node || node.dataset.member !== view.open.member || node.closest(".pool").dataset.pool !== view.open.pool) pin(null);
   });
+  body.addEventListener("pointerdown", dragStart);
+  body.addEventListener("pointermove", dragMove);
+  body.addEventListener("pointerup", (e) => dragEnd(e));
+  body.addEventListener("pointercancel", (e) => dragEnd(e, true));
   body.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && view.sheet && e.target.closest?.(".pg-scenario")) {
       view.sheet = false;
@@ -643,7 +1071,14 @@ export function initPools(deps) {
       body.querySelector(".pg-handle")?.focus();
       return;
     }
-    if (e.key !== "Escape" || !view.open) return;
+    if (e.key !== "Escape") return;
+    if (drag) return void dragEnd(null, true);
+    if (view.edit?.picker) {
+      closePicker(view.edit, true);
+      e.stopPropagation();
+      return;
+    }
+    if (!view.open) return;
     const name = body.querySelector(".pg-node[data-open] .pg-name");
     pin(null);
     name?.focus();

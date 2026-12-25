@@ -39,7 +39,25 @@ the answer and the lit path visible with the what-if switches in it; a Pool of f
 and a Pool of three members fit one 1440 x 900 screen; the scenario sheet of a phone is fixed to the bottom of the viewport, not in
 the page flow after Recent requests. A game that holds the card also unloads what Vesta had loaded on that Host in the Pool, since the dry run
 lets a loaded member keep fitting; a Group partner that really is loaded cannot be switched off, and the switch is for a member in a Group
-(the reply's `group`). Edit mode and replay are the steps that follow; its one-viewport budget (graph, save bar and validation) is theirs to meet.
+(the reply's `group`). Replay is the step that follows.
+
+Editing in place is built (`internal/ui/assets/pooledit.js`, `pools.js`; step 3): `built/pools-edit-{valid,invalid,conflict}-{desktop,phone}-{dark,light}.png`
+are its captures, which `scripts/uicheck.sh` writes. It fixes what the mockup got wrong: the picker opens below the graph, so the answer and
+the lit path stay in view; five members, the save bar and the validation line fit one 1440 x 900 screen (the check measures 680 px with
+the Pool's heading at the top); and on a phone the controls are a sheet fixed to the bottom of the viewport, collapsed to the validation line,
+Save and Discard, the winner sentence and the requests to try, and opened by its handle to every control. What the code settled that this page
+left open:
+
+- The editor starts from `GET /pools`' `cookbook.pools`, each entry as the file writes it (so a Provider member keeps its `surplus`); a
+  Pool that block does not hold (a Registry's, or another Host's) is read-only with a sentence, and a peer's view never edits.
+- Validation is `POST /pools/edit` with `dry` after every change, which takes the file's uncommitted changes as they are: only the save refuses them.
+  A problem is drawn on the member it names; for a mix of Capabilities (`mixes chat models (a) with image models (b)`) on the members
+  of the smaller group. The picker disables an Alias of another Capability, so such a Pool is invalid only when it already mixed, or when
+  the Catalog changed under the editor.
+- Reordering is a drag with the handle (a lifted node and a dashed insert line, Escape puts it back) or the Move up and down buttons, which
+  keep the keyboard on the member that moved and say where it went to a screen reader.
+- The strip after a save asks each Host's `GET /metrics` (`cookbook_head`, `catalog_error`, `cookbook_pull`) every 3 s for two minutes, or until
+  every Host is on the commit.
 
 ### The screen
 
