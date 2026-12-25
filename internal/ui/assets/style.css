@@ -1341,12 +1341,55 @@ tr.open { background: var(--tint); }
 #pools-body .pnotice { display: block; }
 .muse, .msig, .who-roles { overflow-wrap: anywhere; }
 
-/* The request to try, above the graphs. */
-.pg-scenario { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 4px; }
-.pg-scenario .seg { flex-wrap: wrap; }
-@media (max-width: 560px) {
-  .pg-scenario .seg { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
-  .pg-scenario .seg button { min-width: 0; padding: 0 6px; line-height: 1.2; }
+/* The scenario bar above the graphs: the request to try (presets, prompt size, Tools, Images, Harness, Role, effort) and
+   asking the peers again. On a phone it is a sheet fixed to the bottom of the screen with a handle: collapsed, the presets
+   and the winner sentence; open, every control. */
+.pg-scenario { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px 20px; margin: 0 0 8px; }
+.pg-handle, .pg-sc-win { display: none; }
+.pg-sc-presets { grid-column: 1; grid-row: 1; min-width: 0; }
+.pg-sc-presets .seg { flex-wrap: wrap; }
+.pg-sc-more, .pg-sc-foot { display: contents; }
+.pg-sc-row { grid-column: 1; grid-row: 2; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 24px; min-width: 0; }
+.pg-sc-who { grid-row: 3; gap: 0 14px; }
+.pg-sc-who .pfield { flex: 0 1 180px; min-width: 130px; }
+.pg-sc-who .pfield-k { flex-wrap: wrap; margin-bottom: 2px; }
+.pg-size { flex: 1 1 300px; min-width: 200px; }
+.pg-size label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; }
+.pg-size output { font: 600 13px/1.4 var(--font-mono); color: var(--fg-2); }
+.pg-size input[type="range"] { display: block; width: 100%; height: 44px; margin: 0; accent-color: var(--accent-fill); cursor: pointer; }
+.pg-ticks { position: relative; height: 16px; margin: -10px 8px 0; font: 500 11px/16px var(--font-mono); color: var(--muted); }
+.pg-ticks span { position: absolute; top: 0; transform: translateX(-50%); }
+.pg-dry { grid-column: 2; grid-row: 1; text-align: right; max-width: 24ch; }
+.pg-ask { grid-column: 2; grid-row: 3; display: grid; justify-items: end; gap: 2px; }
+.pg-ask .btn { min-height: 44px; }
+.pg-peers:empty { display: none; }
+.pg-sw { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; cursor: pointer; font-size: 13px; }
+.pg-sw input[role="switch"] { appearance: none; flex: none; position: relative; width: 40px; height: 24px; margin: 0; border-radius: 12px; background: var(--line); cursor: pointer; transition: background var(--motion-fast); }
+.pg-sw input[role="switch"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--bg); box-shadow: 0 0 0 1px var(--meta); transition: transform var(--motion-fast); }
+.pg-sw input[role="switch"]:checked { background: var(--accent-fill); }
+.pg-sw input[role="switch"]:checked::after { transform: translateX(16px); box-shadow: none; }
+.pg-sw input[role="switch"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pg-sw input[role="switch"]:disabled { cursor: default; opacity: .6; }
+.pg-sw.fixed { cursor: default; }
+@media (prefers-reduced-motion: reduce) { .pg-sw input[role="switch"], .pg-sw input[role="switch"]::after { transition: none; } }
+@media (max-width: 760px) {
+  .pg-scenario { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; gap: 4px; margin: 0; padding: 0 14px calc(10px + env(safe-area-inset-bottom)); max-height: 82vh; overflow-y: auto; border-radius: 16px 16px 0 0; background: var(--surface); box-shadow: var(--float), inset 0 1px 0 var(--line); }
+  .pg-handle { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; position: sticky; top: 0; width: 100%; min-height: 44px; padding: 0; border: 0; background: var(--surface); color: var(--muted); font: 600 11px/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; cursor: pointer; z-index: 1; }
+  .pg-handle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .pg-grip { width: 40px; height: 4px; border-radius: 2px; background: var(--meta); }
+  .pg-sc-win { display: block; margin: 0; overflow-wrap: anywhere; }
+  .pg-scenario[data-open="false"] .pg-sc-more { display: none; }
+  .pg-scenario[data-open="false"] .seg { flex-wrap: nowrap; overflow-x: auto; width: 100%; scrollbar-width: none; }
+  .pg-scenario[data-open="false"] .seg button { flex: none; }
+  .pg-scenario[data-open="true"] .seg { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .pg-scenario .seg button { min-width: 0; padding: 0 8px; line-height: 1.2; }
+  .pg-scenario { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .pg-sc-more { display: grid; gap: 10px; }
+  .pg-sc-foot { display: grid; gap: 6px; }
+  .pg-sc-row, .pg-sc-who { grid-column: auto; grid-row: auto; gap: 8px 16px; }
+  .pg-sc-who .pfield { flex: 1 1 130px; }
+  .pg-sc-presets, .pg-ask, .pg-dry { grid-column: auto; grid-row: auto; justify-items: start; text-align: left; max-width: none; }
+  #pools-body { padding-bottom: 140px; }
 }
 
 /* The graph. Wide: the request, the members stacked, the answer; x is in percent of the width and y in pixels (poolgraph.js
@@ -1387,7 +1430,7 @@ tr.open { background: var(--tint); }
 .pg-node { z-index: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .pg-node[data-lit] { box-shadow: inset 0 0 0 1.5px var(--accent-line), 0 0 18px var(--accent-tint); }
 .pg-node[data-standing="dropped"]:not([data-lit]) .pg-name { color: var(--muted); }
-.pg-node:hover, .pg-node:has(.pg-name:focus-visible), .pg-node[data-open] { z-index: 6; }
+.pg-node:hover, .pg-node:has(:focus-visible), .pg-node[data-open] { z-index: 6; }
 .pg-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 600 11px/1.4 var(--font-mono); color: var(--muted); letter-spacing: 0; }
 .pg-rank { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pg-pill { flex: none; padding: 0 6px; border-radius: 4px; font: 600 10.5px/1.6 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; box-shadow: inset 0 0 0 1px var(--line); color: var(--fg-2); }
@@ -1423,14 +1466,15 @@ tr.open { background: var(--tint); }
 .pg-pop::before { content: ""; position: absolute; left: 0; right: 0; height: 8px; }
 .pg-node[data-pop="down"] .pg-pop::before { top: -8px; }
 .pg-node[data-pop="up"] .pg-pop::before { bottom: -8px; }
-.pg-node:hover .pg-pop, .pg-node:has(.pg-name:focus-visible) .pg-pop, .pg-node[data-open] .pg-pop { display: block; }
+.pg-node:hover .pg-pop, .pg-node:has(:focus-visible) .pg-pop, .pg-node[data-open] .pg-pop { display: block; }
 .pg-close { display: none; position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: 600 16px/1 var(--font-body); cursor: pointer; }
 .pg-close:hover { background: var(--tint-hover); color: var(--fg); }
 /* On a phone the popover is a sheet fixed to the bottom of the viewport: down a vertical graph there is no side of a node
    that keeps the answer and the lit path clear. Tapping a node pins it and scrolls the node into view above the sheet. */
 .pg-node { scroll-margin-top: 12px; }
 .pg-tall .pg-node:hover .pg-pop { display: none; }
-.pg-tall .pg-node[data-open] .pg-pop, .pg-tall .pg-node:has(.pg-name:focus-visible) .pg-pop { display: block; }
+.pg-tall .pg-node[data-open] .pg-pop, .pg-tall .pg-node:has(:focus-visible) .pg-pop { display: block; }
+.pg-tall .pg-node[data-open], .pg-tall .pg-node:has(:focus-visible) { z-index: 40; }
 .pg-tall .pg-node[data-pop] .pg-pop { position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; max-height: 45vh; overflow: auto; z-index: 40; padding-right: 48px; }
 .pg-tall .pg-pop::before { display: none; }
 .pg-tall .pg-close { display: block; }
@@ -1446,6 +1490,22 @@ tr.open { background: var(--tint); }
 .pg-checks .v-fail .cwhy { color: var(--fg); }
 .pg-src { color: var(--meta); }
 .pg-pop .muse, .pg-pop .msig, .pg-pop .mexam { margin-top: 8px; }
+/* What-if: a dot on a node whose state is set away from the real one, the switches at the foot of its popover. */
+.pg-dot { display: inline-block; flex: none; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; box-shadow: 0 0 0 3px var(--accent-tint); }
+.pg-whatif { margin: 10px 0 0; padding: 8px 0 0; border: 0; border-top: 1px solid var(--line); min-width: 0; }
+.pg-whatif legend { padding: 0; font: 600 10.5px/1.4 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); float: left; margin-right: 10px; }
+.pg-sws { clear: both; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
+.pg-pop .pg-sw { min-height: 36px; }
+.pg-whatif p { margin: 4px 0 0; }
+.pg-reset { min-height: 36px; padding: 0; border: 0; background: none; color: var(--accent); font: 600 13px/1.4 var(--font-body); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.pg-reset:disabled { color: var(--muted); text-decoration: none; cursor: default; }
+.pg-reset:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pg-whatif-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; margin: 10px 0 0; font-size: 13px; color: var(--fg-2); }
+.pg-whatif-note .pg-dot { margin: 0 6px 0 3px; }
+@media (max-width: 760px) {
+  .pg-pop .pg-sw, .pg-reset { min-height: 44px; }
+}
+@media (max-width: 380px) { .pg-sws { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) {
   .pg-checks li { grid-template-columns: 14px minmax(0, 1fr); }
   .pg-checks .cstrat, .pg-checks .cwhy { grid-column: 2; }

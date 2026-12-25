@@ -197,6 +197,12 @@ func (s *Server) Explain(ctx context.Context, req explain.Request, peer bool) (e
 		rep.Members = append(rep.Members, m)
 	}
 
+	for i := range rep.Members {
+		if rep.Members[i].Kind == explain.KindAlias {
+			rep.Members[i].Group = cat.GroupPartners(rep.Members[i].Recipe)
+		}
+	}
+
 	if !noPeers && derr == nil {
 		s.askPeers(ctx, req, peers, cands, &rep, reads)
 	}

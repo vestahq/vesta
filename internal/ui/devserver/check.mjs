@@ -988,8 +988,10 @@ try {
   }
 
   // The Pool graph: what the design got wrong stays right. A drop label sits on its own edge and no other edge runs under
-  // it; a node's popover leaves the answer and the lit path in view; four members fit one 1440 x 900 screen; on a phone the
-  // graph is vertical and fits the width. Captures of the default and a dropped-member request, dark and light.
+  // it; a node's popover leaves the answer and the lit path in view; four members fit one 1440 x 900 screen with the
+  // scenario bar; on a phone the graph is vertical and fits the width, and the bar is a sheet fixed to the bottom of the
+  // screen. The bar's controls and the what-if switches of a popover ask the dry run again, live. Captures of the default
+  // and a dropped-member request, of a what-if (a game holds the card) and of the phone sheet, dark and light.
   {
     // geometry reads a Pool's graph in screen pixels: its edges as points along their paths, the labels, nodes and answer as boxes.
     const geometry = (id) => document.querySelector(`#pool-${id}`) && (() => {
@@ -1134,7 +1136,168 @@ try {
         await p.emulateMedia({ reducedMotion: "no-preference" });
       }
 
-      // The captures: the default request and one that drops members, dark and light.
+      // The scenario bar. Each control asks the dry run again, once, for every Pool: a burst of changes is one round.
+      const phone = name === "phone";
+      const asked = [];
+      p.on("request", (r) => { if (r.url().endsWith("/pools/explain") && r.method() === "POST") asked.push(JSON.parse(r.postData())); });
+      // rerun does act and waits for want answers of the dry run and the graphs drawn again.
+      const rerun = async (act, want = 3) => {
+        let answered = 0;
+        const count = (r) => { if (r.url().endsWith("/pools/explain")) answered++; };
+        p.on("response", count);
+        asked.length = 0;
+        await act();
+        for (let i = 0; i < 300 && answered < want; i++) await p.waitForTimeout(50);
+        p.off("response", count);
+        await p.waitForTimeout(300);
+      };
+      const bodyOf = (pool, whatIf = false) => asked.filter((b) => b.model === pool && Boolean(b.what_if) === whatIf).at(-1);
+      const sentenceOf = async (pool) => ((await p.locator(`#pool-${pool} .pg-sentence`).textContent()) ?? "").trim();
+      // setSheet opens or collapses the phone's sheet.
+      const setSheet = async (open) => {
+        if (!phone) return;
+        if ((await p.locator(".pg-handle").getAttribute("aria-expanded")) !== String(open)) await p.locator(".pg-handle").click();
+      };
+      const barBox = () => p.evaluate(() => {
+        const b = document.querySelector(".pg-scenario");
+        const r = b.getBoundingClientRect();
+        const shown = (q) => { const e = b.querySelector(q); return Boolean(e) && getComputedStyle(e).display !== "none" && e.getBoundingClientRect().height > 0; };
+        return { pos: getComputedStyle(b).position, top: r.top, bottom: r.bottom, h: r.height, vh: innerHeight, handle: shown(".pg-handle"), seg: shown(".seg"), more: shown(".pg-sc-more"), slider: shown("#pg-tokens"),
+          win: b.querySelector(".pg-sc-win").textContent.trim(), expanded: b.querySelector(".pg-handle").getAttribute("aria-expanded"),
+          controls: ["#pg-tokens", '[data-sc="tools"]', '[data-sc="images"]', "#pg-harness", "#pg-role", "#pg-effort", "[data-sc-fresh]"].map((q) => [q, shown(q)]) };
+      });
+      await p.evaluate(() => scrollTo(0, 0));
+      await choose(p, "short");
+      let bar = await barBox();
+      if (phone) {
+        // Collapsed: the presets and the winner sentence, in a sheet fixed to the bottom of the screen, whatever the page scroll.
+        check(bar.pos === "fixed" && Math.abs(bar.bottom - bar.vh) < 1 && bar.handle && bar.seg && !bar.more && bar.expanded === "false", `phone: the scenario bar is a sheet fixed to the bottom, collapsed (${JSON.stringify({ pos: bar.pos, bottom: bar.bottom, vh: bar.vh })})`);
+        check(bar.win.startsWith("auto: inkling answers") && bar.h < bar.vh * 0.3, `phone: collapsed it shows the presets and the winner sentence in a small sheet ("${bar.win}", ${Math.round(bar.h)} px)`);
+        await p.evaluate(() => scrollTo(0, 700));
+        bar = await barBox();
+        check(Math.abs(bar.bottom - bar.vh) < 1, "phone: the sheet stays at the bottom of the screen when the page scrolls");
+        check(await p.evaluate((h) => parseFloat(getComputedStyle(document.getElementById("pools-body")).paddingBottom) >= h, bar.h), "phone: the page has room under the last Pool for the collapsed sheet");
+        await p.evaluate(() => scrollTo(0, 0));
+        await p.locator(".pg-handle").click();
+        await p.waitForTimeout(200);
+        bar = await barBox();
+        check(bar.expanded === "true" && bar.more && bar.slider && bar.controls.every(([, shown]) => shown), `phone: open, the sheet shows every control (${bar.controls.filter(([, shown]) => !shown).map(([q]) => q)})`);
+        check(bar.pos === "fixed" && Math.abs(bar.bottom - bar.vh) < 1 && bar.h <= bar.vh * 0.85, `phone: open, the sheet still fits the screen (${Math.round(bar.h)} of ${bar.vh} px)`);
+        await p.locator(".pg-handle").focus();
+        await p.keyboard.press("Escape");
+        check((await barBox()).expanded === "false", "phone: Escape collapses the sheet");
+        await setSheet(true);
+        await p.waitForTimeout(150);
+      } else {
+        check(bar.pos !== "fixed" && !bar.handle && bar.seg && bar.controls.every(([, shown]) => shown), "desktop: the scenario bar is in the page with every control shown, and has no handle");
+        const fit = await p.evaluate(() => { const b = document.querySelector(".pg-scenario").getBoundingClientRect(); const g = document.querySelector("#pool-auto .pg").getBoundingClientRect(); return { span: g.bottom - b.top, bar: b.height }; });
+        check(fit.span <= 900, `desktop: the scenario bar and a Pool's graph fit one 1440 x 900 screen (${Math.round(fit.span)} px, the bar ${Math.round(fit.bar)})`);
+      }
+      // Every control is 44 px to touch.
+      const small = await p.evaluate(() => [...document.querySelectorAll(".pg-scenario button, .pg-scenario .pg-sw, .pg-scenario .pbox, .pg-scenario input[type=range]")]
+        .filter((e) => getComputedStyle(e).display !== "none" && e.getBoundingClientRect().height > 0 && e.getBoundingClientRect().height < 44).map((e) => `${e.className || e.tagName} ${Math.round(e.getBoundingClientRect().height)}`));
+      check(small.length === 0, `${name}: every control of the scenario bar is at least 44 px tall (${small})`);
+
+      // The prompt-size slider: a burst of changes is one round, the size is read out, no preset stays pressed.
+      await rerun(async () => { await p.locator("#pg-tokens").fill("500"); await p.waitForTimeout(40); await p.locator("#pg-tokens").fill("600"); });
+      check(asked.length === 3 && asked.every((b) => b.shape.prompt_tokens === 64000), `${name}: the slider asks every Pool once, for 64k tokens (${asked.map((b) => `${b.model}:${b.shape.prompt_tokens}`)})`);
+      check((await p.locator("#pg-tokens-out").textContent()) === "64k tokens" && (await p.locator('[data-preset][aria-pressed="true"]').count()) === 0, `${name}: the slider reads 64k tokens and no preset is pressed`);
+      check(/^6[4-9]k tokens$/.test((await p.locator("#pool-auto .pg-box.pg-req .pg-t").textContent()) ?? ""), `${name}: the graph's request is the size the slider set`);
+      // Tools and Images.
+      await rerun(() => p.locator('[data-sc="tools"]').check());
+      check(asked.length === 3 && asked.every((b) => b.shape.tools === true), `${name}: the Tools switch asks with tools`);
+      await rerun(() => p.locator('[data-sc="images"]').check());
+      check(asked.every((b) => b.shape.images === 1), `${name}: the Images switch asks with an image`);
+      await choose(p, "short");
+      check(!(await p.locator('[data-sc="images"]').isChecked()) && !(await p.locator('[data-sc="tools"]').isChecked()) && (await p.locator("#pg-tokens-out").textContent()) === "8k tokens", `${name}: a preset sets the controls to its request`);
+      await choose(p, "image");
+      check(await p.locator('[data-sc="images"]').isChecked(), `${name}: the Image preset turns Images on`);
+      // Harness, Role and reasoning effort.
+      check((await p.locator("#pg-role").isDisabled()) && (await p.locator("#pg-effort").locator("xpath=ancestor::div[contains(@class,'pfield')]").textContent())?.includes("no rule reads it yet"), `${name}: with no Harness there is no Role to pick, and the effort says no rule reads it yet`);
+      await rerun(() => p.locator("#pg-harness").selectOption("omp"));
+      check(asked.length === 3 && asked.every((b) => b.client.harness === "omp" && !b.client.role), `${name}: a Harness asks with no Role of its own`);
+      const roleOpts = await p.locator("#pg-role option").evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
+      check(["plan", "smol"].every((r) => roleOpts.includes(r)) && !(await p.locator("#pg-role").isDisabled()), `${name}: its Roles are offered (${roleOpts})`);
+      await rerun(() => p.locator("#pg-role").selectOption("plan"));
+      check(JSON.stringify(bodyOf("default").client) === '{"harness":"omp","role":"plan"}' && JSON.stringify(bodyOf("auto").client) === '{"harness":"omp"}', `${name}: a Role goes only to a Pool it points at`);
+      await rerun(() => p.locator("#pg-effort").selectOption("high"));
+      check(asked.every((b) => b.shape.effort === "high"), `${name}: the reasoning effort goes in the shape`);
+      // Asking the peers again: that run, and only that run, is fresh.
+      await rerun(() => p.locator("[data-sc-fresh]").click());
+      check(asked.length === 3 && asked.every((b) => b.fresh === true), `${name}: "Ask the peers again now" asks with fresh`);
+      await rerun(() => p.locator('[data-sc="tools"]').uncheck());
+      check(asked.every((b) => !b.fresh), `${name}: the next change reads the peers' cached state again`);
+      await choose(p, "short");
+      await setSheet(false);
+
+      // What-if: a game holds dev's card. inkling, which the request went to, no longer fits and the answer moves to glimmer;
+      // the node has a dot, the graph says it is a what-if, and the popover stays open with the keyboard on its switch.
+      const ink = '#pool-auto .pg-node[data-member="inkling"]';
+      await p.locator(ink).scrollIntoViewIfNeeded();
+      check((await sentenceOf("auto")).startsWith("inkling answers"), `${name}: a Pool answers with inkling before a what-if`);
+      await p.locator(`${ink} .pg-name`).click();
+      await p.locator(`${ink} [data-whatif="card_taken"]`).waitFor({ state: "visible" });
+      check((await p.locator(`${ink} [data-whatif]`).evaluateAll((els) => els.map((e) => e.dataset.whatif))).join() === "loaded,host_down,card_taken", `${name}: a member of this Host has the Loaded, Host down and Game holds the card switches`);
+      check((await p.locator('#pool-auto .pg-node[data-member="glimmer"] [data-whatif]').evaluateAll((els) => els.map((e) => e.dataset.whatif))).join() === "loaded,host_down", `${name}: a member on a peer has no game switch: it holds this Host's card only`);
+      check((await p.locator("#pool-default .pg-node [data-whatif=plan_over_pace]").count()) === 2, `${name}: a Provider member's switch is Over pace`);
+      await p.evaluate(() => { document.querySelector("#pool-auto .pg-svg.lit").dataset.stale = "1"; });
+      await rerun(() => p.locator(`${ink} [data-whatif="card_taken"]`).check(), 2);
+      check(asked.length === 2 && JSON.stringify(bodyOf("auto", true).what_if) === '{"card_taken":true,"members":{"inkling":{"loaded":false}}}' && !bodyOf("auto", false)?.what_if, `${name}: only this Pool is asked again, with the what-if and without it (${JSON.stringify(asked.map((b) => b.what_if ?? null))})`);
+      check((await sentenceOf("auto")).startsWith("glimmer answers"), `${name}: with a game on the card the fallback answers (${await sentenceOf("auto")})`);
+      check((await p.locator("#pool-auto .pg-node .pg-dot").count()) === 1 && (await p.locator(`${ink}[data-differs]`).count()) === 1 && (await p.locator("#pool-auto .pg-whatif-note").count()) === 1 && (await p.locator("#pool-default .pg-dot, #pool-default .pg-whatif-note").count()) === 0, `${name}: the member it changed has a dot, the Pool says it is a what-if, no other Pool does`);
+      check((await p.locator("#pool-auto .pg-svg.lit[data-stale]").count()) === 0 && /pg-draw-[xy]/.test(await p.evaluate(() => getComputedStyle(document.querySelector("#pool-auto .pg-svg.lit")).animationName)), `${name}: the lit path is drawn again, with the path-draw animation`);
+      check((await p.locator(`${ink}[data-open]`).count()) === 1 && (await p.evaluate(() => document.activeElement?.dataset?.whatif)) === "card_taken" && (await p.locator(`${ink} [data-whatif="card_taken"]`).isChecked()), `${name}: the popover stays open and the keyboard stays on the switch`);
+      if (!phone) {
+        const hit = await p.evaluate(() => {
+          const root = document.querySelector("#pool-auto .pg");
+          const box = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+          const pop = box(document.querySelector('#pool-auto .pg-node[data-member="inkling"] .pg-pop'));
+          const meets = (b) => !(pop.r <= b.l || pop.l >= b.r || pop.b <= b.t || pop.t >= b.b);
+          const path = root.querySelector(".pg-svg.lit .pg-edge");
+          const m = path.getScreenCTM();
+          const len = path.getTotalLength();
+          const pts = Array.from({ length: 121 }, (_, j) => { const q = path.getPointAtLength((len * j) / 120); const s = new DOMPoint(q.x, q.y).matrixTransform(m); return [s.x, s.y]; });
+          return { answer: meets(box(root.querySelector(".pg-ans"))), path: pts.some(([x, y]) => x > pop.l && x < pop.r && y > pop.t && y < pop.b) };
+        });
+        check(!hit.answer && !hit.path, "desktop: with the switches in it, the popover still leaves the answer and the lit path visible");
+      }
+      await p.locator(`${ink} [data-whatif-reset]`).click();
+      await p.waitForTimeout(100);
+      await rerun(async () => {}, 2);
+      check((await sentenceOf("auto")).startsWith("inkling answers") && (await p.locator("#pool-auto .pg-dot, #pool-auto .pg-whatif-note").count()) === 0 && !asked.at(-1).what_if, `${name}: Reset to real state puts the Pool back`);
+      // The whole Pool's note resets it too; a Provider member has Over pace.
+      await rerun(() => p.locator(`${ink} [data-whatif="host_down"]`).check(), 2);
+      check((await sentenceOf("auto")).startsWith("glimmer answers") && (await p.locator("#pool-auto .pg-whatif-note").count()) === 1, `${name}: Host down drops the member`);
+      await rerun(() => p.locator("#pool-auto [data-whatif-reset-all]").click(), 1);
+      check((await sentenceOf("auto")).startsWith("inkling answers") && (await p.locator("#pool-auto .pg-whatif-note").count()) === 0, `${name}: the Pool's note resets all its what-ifs`);
+      const prov = '#pool-default .pg-node[data-member^="max:claude-opus"]';
+      await p.locator(prov).scrollIntoViewIfNeeded();
+      if (!phone) await p.locator(prov).hover();
+      else await p.locator(`${prov} .pg-name`).click();
+      await rerun(() => p.locator(`${prov} [data-whatif="plan_over_pace"]`).check(), 2);
+      check(JSON.stringify(bodyOf("default", true).what_if.members) === '{"max:claude-opus-5-5":{"plan_over_pace":true}}' && (await p.locator(`${prov}[data-differs]`).count()) === 1, `${name}: Over pace sets the Plan of a Provider member ahead of Pace`);
+      await p.locator(`${prov} [data-whatif-reset]`).click();
+      await rerun(async () => {}, 1);
+      check((await p.locator("#pool-default .pg-dot").count()) === 0, `${name}: a member's Reset to real state takes only its own back`);
+      if (!phone) {
+        // The keyboard: a name opens its popover, Tab reaches the first switch, Space turns it.
+        await p.keyboard.press("Shift");
+        await p.locator('#pool-auto .pg-node[data-member="glimmer"] .pg-name').focus();
+        await p.keyboard.press("Tab");
+        check((await p.evaluate(() => document.activeElement?.dataset?.whatif)) === "loaded", "desktop: Tab goes from a node's name to the first switch of its popover");
+        await rerun(() => p.keyboard.press("Space"), 2);
+        check(JSON.stringify(bodyOf("auto", true).what_if) === '{"members":{"glimmer":{"loaded":true}}}' && (await p.evaluate(() => document.activeElement?.dataset?.whatif)) === "loaded", "desktop: Space turns a switch, and the keyboard stays on it");
+        await p.keyboard.press("Escape");
+        await rerun(() => p.locator("#pool-auto [data-whatif-reset-all]").click(), 1);
+      } else {
+        await p.locator(".pg-node[data-open] .pg-close").click().catch(() => {});
+      }
+      await p.mouse.move(0, 0);
+      // Back to the real state for the captures.
+      check((await p.locator("#view-pools .pg-whatif-note, #view-pools .pg-dot").count()) === 0, `${name}: nothing is left of the what-ifs`);
+
+      // The captures: the default request and one that drops members, dark and light; a what-if (a game holds dev's card);
+      // on a phone, the sheet collapsed and open.
       for (const scheme of ["dark", "light"]) {
         await p.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
         for (const id of ["short", "long"]) {
@@ -1142,6 +1305,25 @@ try {
           await p.evaluate((phone) => (phone ? document.querySelector(".pg-scenario").scrollIntoView() : scrollTo(0, 0)), name === "phone");
           await p.screenshot({ path: path.join(outDir, `pools-graph-${id}-${name}-${scheme}.png`), fullPage: false });
         }
+        await choose(p, "short");
+        if (phone) {
+          await p.evaluate(() => scrollTo(0, 0));
+          await p.screenshot({ path: path.join(outDir, `pools-sheet-collapsed-phone-${scheme}.png`), fullPage: false });
+          await setSheet(true);
+          await p.waitForTimeout(200);
+          await p.screenshot({ path: path.join(outDir, `pools-sheet-open-phone-${scheme}.png`), fullPage: false });
+          await setSheet(false);
+        }
+        await rerun(() => p.locator(`${ink} .pg-name`).click().then(() => p.locator(`${ink} [data-whatif="card_taken"]`).check()), 2);
+        await p.keyboard.press("Escape");
+        await p.evaluate(() => document.activeElement?.blur());
+        await p.mouse.move(0, 0);
+        await setSheet(false);
+        await p.evaluate((phone) => (phone ? document.querySelector("#pool-auto .pg-sentence").scrollIntoView({ block: "start" }) : scrollTo(0, 60)), phone);
+        await p.waitForTimeout(300);
+        await p.screenshot({ path: path.join(outDir, `pools-graph-whatif-${name}-${scheme}.png`), fullPage: false });
+
+        await rerun(() => p.locator("#pool-auto [data-whatif-reset-all]").click(), 1);
       }
       await ctx.close();
     }

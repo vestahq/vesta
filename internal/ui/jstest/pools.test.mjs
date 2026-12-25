@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { examTags, clientShares, explainBody, graphSlotHTML, memberExtraHTML, memberUse, poolHTML, orderHTML, PRESETS, scenarioHTML, stepHTML, keptText, poolSummary, reasonCounts, recentMember, signalsText, totalRequests } from "../assets/pools.js";
+import { examTags, clientShares, explainBody, graphSlotHTML, memberExtraHTML, memberUse, poolHTML, orderHTML, PRESETS, stepHTML, keptText, poolSummary, reasonCounts, recentMember, signalsText, totalRequests } from "../assets/pools.js";
 
 const local = (alias, host, now, extra = {}) => ({ alias, plan: "", host, recipe: `r/${alias}`, now, requests: {}, checks: [], ...extra });
 const provider = (alias, plan, now, extra = {}) => ({ alias, plan, host: "", recipe: "", now, requests: {}, calls: 0, tokens: 0, checks: [], ...extra });
@@ -79,8 +79,10 @@ test("each preset asks a Role only of a Pool the Role points at", () => {
   const short = PRESETS[0];
   assert.deepEqual(explainBody({ name: "auto", roles: [] }, short), { model: "auto", shape: short.shape, client: {} });
   assert.notEqual(explainBody({ name: "auto" }, short).shape, short.shape, "the body holds a copy of the shape");
-  assert.match(scenarioHTML("long"), /data-preset="long" aria-pressed="true"/);
-  assert.equal(scenarioHTML("long").match(/aria-pressed="true"/g).length, 1);
+  assert.deepEqual(explainBody({ name: "auto" }, short, { whatIf: { card_taken: true }, fresh: true }),
+    { model: "auto", shape: short.shape, client: {}, what_if: { card_taken: true }, fresh: true }, "the what-if state and asking the peers again go in the body");
+  assert.equal("what_if" in explainBody({ name: "auto" }, short), false);
+  assert.equal(explainBody({ name: "auto" }, { shape: { ...short.shape, effort: "high" }, client: {} }).shape.effort, "high");
 });
 
 test("a member's signals name its steps and only the signals that happened", () => {

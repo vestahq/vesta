@@ -85,13 +85,24 @@ computes from the Cookbook, the Plans' readings and the Fit; `GET /pools` carrie
   another Host can say. A Group links its members in a badge. Hover, focus or click a node to read every check with its
   reason, and what the node answered over 7 days; the popover opens on the side away from the answer's path. On a phone
   the graph runs down a spine and a tap opens the checks in a sheet at the bottom of the screen;
-- the request it tries: *Short chat*, *Long-context coding step*, *Image request*, *omp plan* or *Claude Code sonnet*, one
-  row above the Pools. It is a dry run on this Host: nothing is started, loaded or recorded, and the graph is drawn
-  again when you pick another. A Role is asked only of a Pool it points at;
+- the request it tries, in a bar above the Pools: a preset (*Short chat*, *Long-context coding step*, *Image request*,
+  *omp plan* or *Claude Code sonnet*) or the controls it sets: a prompt-size slider from 1k to 256k tokens, *Tools* and
+  *Images* switches, the Harness and Role that ask (a Role is asked only of a Pool it points at, and *Endpoint* asks with
+  none) and the reasoning effort, which is labelled *no rule reads it yet* because the endpoint ignores it. Any change
+  asks every Pool again, once you pause, and the new path is drawn over the old. *Ask the peers again now* skips the
+  cached state of the other Hosts for that run. It is a dry run on this Host: nothing is started, loaded or recorded. On a
+  phone the bar is a sheet fixed to the bottom of the screen: collapsed it shows the presets and the sentence that says
+  what answers, and its handle opens every control;
+- what-if switches in each node's popover, to see what the Pool would do in a situation the Host is not in: *Loaded*,
+  *Host down*, *Over pace* (a Provider member whose Plan is ahead of Pace), *Game holds the card* (something outside Vesta
+  holds this Host's card, so what it had loaded is gone) and *Group partner loaded*. A node whose state you set away from
+  the real one has a dot, the Pool says its graph is a what-if, and *Reset to real state* (on the node, or under the
+  graph for the whole Pool) puts it back. A switch changes only what the dry run reads, never the Host, and nothing is kept
+  when you leave the page;
 - a strip of the Pool's recent requests under its graph. Choose one to replay it: its recorded size, effort and image count
   are tried on the Pool now, the graph lights the path it would take, and *Then vs now* sets the member and reason the Pool
   recorded (and what held the card then, when that was kept) against the member the dry run answers with, in one sentence
-  on why they differ. *Back to now* clears the replay;
+  on why they differ. *Back to now*, or any change to the request above, clears the replay;
 - what every check says of each member, in the node's popover, in the order they apply: *Served* (some Host of the Fleet
   serves the Alias), *Fits* (the Fit verdict on that Host), and for a Provider member *Plan held* (which Harnesses hold
   the Plan), *Ceiling*, *Quota*, *Pace*, *Surplus* and *Reserve*;
@@ -103,7 +114,7 @@ computes from the Cookbook, the Plans' readings and the Fit; `GET /pools` carrie
 - its newest requests, with the reason recorded.
 
 
-<figure class="vesta-shot"><a href="/docs/shots/pools.png"><img class="shot" src="/docs/shots/pools.png" width="1070" height="872" alt="The Pools view: the auto Pool drawn as a graph from the request to the answer, the path the request takes lit and the members it drops hanging on dashed curves with the check that dropped each, then who sends to it and its newest requests" loading="lazy" decoding="async"></a></figure>
+<figure class="vesta-shot"><a href="/docs/shots/pools.png"><img class="shot" src="/docs/shots/pools.png" width="1070" height="1107" alt="The Pools view: the scenario bar with its presets and controls, and the auto Pool drawn as a graph from the request to the answer, the path the request takes lit and the members it drops hanging on dashed curves with the check that dropped each, then who sends to it and its newest requests" loading="lazy" decoding="async"></a></figure>
 
 `vesta pools` shows each Pool across the Fleet over the last 30 days (`--since 7d` or `--since 12h` for another
 window), asking each peer: its members in order with the Host that serves each, their speed, how many of the Pool's

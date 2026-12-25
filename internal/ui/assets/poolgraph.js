@@ -266,22 +266,25 @@ function nodeHTML(nd, ctx) {
   const glyphs = nd.checks.map((c) => `<span class="cg v-${esc(c.verdict)}" title="${esc(`${c.strategy}: ${c.why}`)}">${c.glyph[0]}</span>`).join("");
   const badge = nd.group ? `<span class="pg-group" title="${esc(nd.group.why)}">${esc(nd.group.text)}</span>` : "";
   const open = ctx.open === nd.key;
+  const changed = ctx.changed?.has(nd.key);
+  const dot = changed ? `<i class="pg-dot" title="Its state differs from the real one: a what-if"><span class="sr">A what-if sets its state</span></i>` : "";
   const drop = nd.droppedBy ? `<p class="pg-popdrop">Dropped by ${esc(nd.checks.find((c) => c.id === nd.droppedBy)?.strategy ?? nd.droppedBy)}.</p>` : "";
-  return `<div class="pg-node" data-member="${esc(nd.key)}" data-standing="${esc(nd.standing)}" data-edge="${nd.edge}" data-pop="${nd.pop}"${nd.lit ? ` data-lit="1"` : ""}${open ? ` data-open="1"` : ""} style="${boxStyle(ctx.layout, nd.box)}">` +
+  return `<div class="pg-node" data-member="${esc(nd.key)}" data-standing="${esc(nd.standing)}" data-edge="${nd.edge}" data-pop="${nd.pop}"${nd.lit ? ` data-lit="1"` : ""}${changed ? ` data-differs="1"` : ""}${open ? ` data-open="1"` : ""} style="${boxStyle(ctx.layout, nd.box)}">` +
     `<div class="pg-top"><span class="pg-rank num">${nd.rank} · ${esc(nd.where)}</span><span class="pg-pill ${nd.tone}">${esc(nd.pill)}</span></div>` +
-    `<button type="button" class="pg-name mono" aria-expanded="${open}" aria-controls="pgp-${id}">${esc(nd.name)}</button>` +
+    `<button type="button" class="pg-name mono" aria-expanded="${open}" aria-controls="pgp-${id}">${esc(nd.name)}${dot}</button>` +
     `<div class="pg-glyphs" aria-hidden="true">${glyphs}</div>${badge}` +
     `<div class="pg-pop" id="pgp-${id}" role="region" aria-label="${esc(`What the checks say of ${nd.name}`)}"><button type="button" class="pg-close" aria-label="Close the checks">✕</button><h4 class="pg-poph mono">${esc(nd.name)}<span> · ${esc(nd.where)}</span></h4>` +
     `${drop}<ul class="pg-checks">${checkRows(nd)}</ul>${ctx.extra ? ctx.extra(nd.key) : ""}</div></div>`;
 }
 
 // graphHTML draws the graph of reply. opts.layout is "wide" or "tall", opts.open the member whose popover is pinned,
-// opts.extra a function from a member's name to html for the foot of its popover (already escaped), opts.id a prefix
+// opts.extra a function from a member's name to html for the foot of its popover (already escaped), opts.changed the names
+// of the members whose state a what-if sets (each gets a dot), opts.id a prefix
 // that keeps element ids apart when several graphs are on one page.
 export function graphHTML(reply, opts = {}) {
   const layout = opts.layout === "tall" ? "tall" : "wide";
   const m = graphModel(reply, layout);
-  const ctx = { layout, open: opts.open ?? "", extra: opts.extra, id: esc(opts.id ?? "pg") };
+  const ctx = { layout, open: opts.open ?? "", extra: opts.extra, changed: opts.changed, id: esc(opts.id ?? "pg") };
   const wide = layout === "wide";
   const edges = m.nodes.filter((n) => !n.lit);
   const litNode = m.nodes.find((n) => n.lit);

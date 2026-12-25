@@ -205,13 +205,13 @@ export const shots = {
       await page.locator("#vram-chart canvas").waitFor({ timeout: 15_000 });
     },
   },
-  // Pools: the Pools view, each Pool drawn as a graph of where a request goes, and who sends to them.
+  // Pools: the Pools view, the scenario bar above each Pool drawn as a graph of where a request goes, and who sends to them.
   pools: {
     async run(page) {
       await view(page, "pools");
       await page.locator("#pool-auto .pg").waitFor({ timeout: 15_000 });
       await settle(page, 2000);
-      return around(page, ["#pool-auto"], 5);
+      return around(page, [".pg-scenario", "#pool-auto"], 5);
     },
     after: async (page) => {
       await page.click('[data-view="telemetry"]');
