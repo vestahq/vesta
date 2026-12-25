@@ -117,6 +117,7 @@ type fleetRecipe struct {
 	ramGB             float64 // the launch's needs.host_ram_gb; 0 says nothing
 	weightsAt         string  // the launch's weights path, which names their quantization; "" lists no weights
 	nix               bool    // a Nix launch this Host never installed (vesta install)
+	image             bool    // serves the image Capability, so no chat Pool may list it
 }
 
 func (r fleetRecipe) launchID() string { return "dev-" + strings.ReplaceAll(r.stem, ".", "-") }
@@ -132,6 +133,8 @@ var fleetRecipes = []fleetRecipe{
 	// atlas-120b runs on dev-peer at 2 bits only; dev lacks the RAM for its 4-bit recipe.
 	{card: cardID, stem: "atlas-120b.fake.128k", model: "atlas-120b", tps: 55, ramGB: noRAM, weightsAt: "models/atlas-120b-Q4_K_M"},
 	{card: peerCard, stem: "atlas-120b.fake.q2.128k", model: "atlas-120b", tps: 70, ramGB: 1, weightsAt: "models/atlas-120b-Q2_0"},
+	// flux-dev makes images: a Pool of chat models cannot take it, which the Pool editor shows.
+	{card: peerCard, stem: "flux-dev.fake.1k", model: "flux-dev", image: true},
 	// colossus-400b runs nowhere: no Host has the RAM.
 	{card: cardID, stem: "colossus-400b.fake.64k", model: "colossus-400b", tps: 12, ramGB: noRAM, weightsAt: "models/colossus-400b-IQ1_M"},
 	// atlas-120b's Nix recipe would fit dev, but dev never installed it.
@@ -204,6 +207,7 @@ var (
 	listen   = flag.String("addr", listenAddr, "listen address")
 	fixture  = flag.String("fixture", fixtureFull, "starting state: full, trio (this Host, one peer, one down), single (one Host, no peers), mac (single on an Apple Silicon Mac: unified memory), cpu (single on a CPU evaluation Host), empty (one Host, one model to install, no history) or nogpu (empty on a Host without a GPU)")
 	claimAt  = flag.Duration("claim-at", 0, "start a fake claim this long after boot; 0 never starts one")
+	peerPull = flag.Duration("peer-pull", 6*time.Second, "how often dev-peer pulls the Cookbook's remote: a Pool saved on dev shows dev-peer waiting, on the old commit, until then")
 	claimFor = flag.Duration("claim-for", 20*time.Second, "how long a fake claim holds the cards")
 	berth    = flag.String("berth", "ok", "state of berthd: ok or down (the Host-level \"Berth is stopped\" banner, until its Start button is pressed)")
 	foreign  = flag.Bool("foreign", false, "another application holds card memory that grew over the day (a leaking desktop shell): the rail warns, naming the holders")
@@ -363,6 +367,9 @@ func writeFixtures(root, exe string, portBase int, fixture string) error {
 			"cards":   max(r.cards, 1),
 			"command": []string{exe, "engine", "--name", r.model, "--port", strconv.Itoa(port), "--ready-after", "1s"},
 		}
+		if r.image {
+			launch["capability"] = "image"
+		}
 		if r.ramGB > 0 {
 			launch["needs"] = map[string]any{"host_ram_gb": r.ramGB}
 		}
@@ -433,6 +440,7 @@ func writeFixtures(root, exe string, portBase int, fixture string) error {
 	}
 	if fleeted(fixture) {
 		aliases["glimmer"] = peerCard + "/glimmer-9b.fake.128k" // dev-peer's model in its rail
+		aliases["flux-dev"] = peerCard + "/flux-dev.fake.1k"
 	}
 	if fleeted(fixture) {
 		files[filepath.Join("vesta", "plans.json")] = fixturePlans
@@ -442,9 +450,12 @@ func writeFixtures(root, exe string, portBase int, fixture string) error {
 	files[filepath.Join("vesta", "aliases.json")] = aliases
 	files[filepath.Join("vesta", "dialects.json")] = dialects
 	for rel, v := range files {
-		b, err := json.Marshal(v)
-		if err != nil {
-			return err
+		b, ok := v.(json.RawMessage) // a file written by hand stays as it is, whitespace and all
+		if !ok {
+			var err error
+			if b, err = json.Marshal(v); err != nil {
+				return err
+			}
 		}
 		p := filepath.Join(root, rel)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
@@ -622,7 +633,8 @@ func run() error {
 	}
 	var fl *fleet.Fleet
 	if fleeted(*fixture) {
-		fl, err = devFleet(ctx, dir, liveCat, "http://"+ln.Addr().String(), keys, stopping, *fixture == fixtureFull)
+		fl, err = devFleet(ctx, dir, liveCat, "http://"+ln.Addr().String(), keys, stopping, *fixture == fixtureFull,
+			filepath.Join(dir, "cookbook-origin.git"), *peerPull)
 	} else {
 		fl, err = fleet.Open(config.ConfigDir(), host) // no peers: a Fleet of this Host alone
 	}
@@ -645,6 +657,7 @@ func run() error {
 	}
 	mux := w.Mux
 	auditionRoutes(mux, keys, *fixture, liveCat, cookbookDir)
+	poolsByHandRoute(mux, cookbookDir, reload)
 
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	code, _ := codes.Create("dev-browser")

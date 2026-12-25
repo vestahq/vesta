@@ -3,6 +3,12 @@
 package main
 
 import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"time"
 
 	"github.com/vestahq/vesta/internal/cookbook"
@@ -36,7 +42,8 @@ const fixturePools = `{
   "auto": ["inkling", "glimmer", {"plan": "max", "model": "claude-sonnet-5-5", "surplus": true}],
   "default": [{"plan": "max", "model": "claude-opus-5-5"}, {"plan": "codex", "model": "gpt-5-codex"}, "inkling", "atlas"],
   "small": ["glimmer", {"plan": "max", "model": "claude-haiku-4-5"}, "coder-3d"]
-}`
+}
+`
 
 // fixtureRoles is roles.json: the Roles of omp and Claude Code and the Pool each points at.
 var fixtureRoles = map[string]map[string]string{
@@ -79,4 +86,66 @@ func fakeRoles(cat *cookbook.Catalog, cookbookDir string, now time.Time) map[str
 		"errors":      []string{},
 		"unreachable": []map[string]string{{"name": downHost, "reason": "timeout"}, {"name": oldHost, "reason": "older vesta"}},
 	}
+}
+
+// poolsByHandRoute is POST /dev/pools-by-hand?edit=order|gallery: what an owner with a text editor does to vesta/pools.json,
+// for the Pool editor's conflicts. order adds a space after the key of default (and takes it away when called again) and
+// leaves the file uncommitted, so a save of the editor meets changes that are not committed. gallery commits a new Pool that already mixes a chat model with an image
+// model, which the Cookbook accepts (a problem the file already had does not block an edit that leaves it as it was) until
+// an edit changes what the check says of it.
+func poolsByHandRoute(mux *http.ServeMux, cookbookDir string, reload func() error) {
+	mux.HandleFunc("POST /dev/pools-by-hand", func(w http.ResponseWriter, r *http.Request) {
+		file := filepath.Join(cookbookDir, "vesta", "pools.json")
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		var out []byte
+		commit := false
+		switch r.URL.Query().Get("edit") {
+		case "order":
+			// A hand edit that moves no Pool's entry, so no editor's base goes stale: the space after a key, one or two.
+			const one, two = `"default": [`, `"default":  [`
+			if out = bytes.Replace(raw, []byte(one), []byte(two), 1); bytes.Equal(out, raw) {
+				out = bytes.Replace(raw, []byte(two), []byte(one), 1)
+			}
+		case "gallery":
+			end := bytes.LastIndex(raw, []byte("\n}"))
+			if end < 0 {
+				http.Error(w, "pools.json does not end as the fixture does", http.StatusInternalServerError)
+				return
+			}
+			out = append(append(append([]byte{}, raw[:end]...), []byte(",\n  \"gallery\": [\"inkling\", \"flux-dev\"]")...), raw[end:]...)
+			commit = true
+		default:
+			http.Error(w, "edit is order or gallery", http.StatusBadRequest)
+			return
+		}
+		if bytes.Equal(out, raw) {
+			http.Error(w, "pools.json is not as the fixture wrote it", http.StatusConflict)
+			return
+		}
+		if err := os.WriteFile(file, out, 0o600); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if commit {
+			for _, args := range [][]string{
+				{"-C", cookbookDir, "add", "vesta/pools.json"},
+				{"-C", cookbookDir, "commit", "-q", "-m", "gallery, by hand"},
+				{"-C", cookbookDir, "push", "-q"},
+			} {
+				if b, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+					http.Error(w, fmt.Sprintf("git %v: %v: %s", args, err, b), http.StatusInternalServerError)
+					return
+				}
+			}
+			if err := reload(); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 }

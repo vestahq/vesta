@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/vestahq/vesta/internal/cookbook"
+	"github.com/vestahq/vesta/internal/cookbook/cookbooktest"
+	"github.com/vestahq/vesta/internal/fleet"
 )
 
 func getJSON[T any](t *testing.T, h http.Handler, target string) (int, T) {
@@ -69,6 +71,37 @@ func TestPoolsCandidatesSaysWhoCannotJoinAndWhy(t *testing.T) {
 	}
 }
 
+func TestPoolsCandidatesListsAnAliasAPeerServes(t *testing.T) {
+	d, _, _ := editDeps(t)
+	fl, err := fleet.Open(t.TempDir(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fl.Put(fleet.Peer{Name: "vicuna", URL: "http://127.0.0.1:1", Cards: []string{cookbooktest.Card}}); err != nil {
+		t.Fatal(err)
+	}
+	d.Host.Cards = nil // this Host serves none of the Aliases: the peer serves all of them
+	d.Fleet = fl
+	code, got := getJSON[CandidatesReply](t, Handler(d), "/pools/candidates?pool=zeta")
+	if code != http.StatusOK || len(got.Aliases) != 2 {
+		t.Fatalf("%d %+v", code, got)
+	}
+	for _, a := range got.Aliases {
+		if a.Host != "vicuna" || a.Capability != "chat" {
+			t.Errorf("%s: %+v, want chat served by vicuna", a.Alias, a)
+		}
+		if a.Alias == "m" && !a.CanAdd {
+			t.Errorf("m is not a member of zeta and a peer serves it: %+v", a)
+		}
+	}
+}
+
+func TestPoolsCandidatesIsOnTheBrowserAllowlist(t *testing.T) {
+	if !UIRoute(http.MethodGet, "/pools/candidates") || !PeerRoute(http.MethodGet, "/pools/candidates") {
+		t.Error("the web UI may not call GET /pools/candidates")
+	}
+}
+
 func TestPoolsCookbookBlockAndMetricsHead(t *testing.T) {
 	_, f, h := editDeps(t)
 	head := f.Git(t, "rev-parse", "HEAD")
@@ -76,6 +109,9 @@ func TestPoolsCookbookBlockAndMetricsHead(t *testing.T) {
 	b := got.Cookbook
 	if b == nil || b.Head != head || b.Dirty || b.PoolsBase["auto"] != poolsBase(t, f, "auto") || len(b.PoolsBase) != 3 {
 		t.Fatalf("cookbook = %+v", b)
+	}
+	if auto := b.Pools["auto"]; len(auto.Members) == 0 || auto.Strategies == nil {
+		t.Errorf("the Pool's entry as written: %+v", auto)
 	}
 	if err := os.WriteFile(filepath.Join(f.Dir, "vesta", "pools.json"), []byte(handPools+"\n"), 0o644); err != nil {
 		t.Fatal(err)

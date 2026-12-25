@@ -38,6 +38,14 @@ test("a non-2xx reply surfaces the server error message", async () => {
     err instanceof ApiError && err.status === 409 && err.message === "claim held");
 });
 
+test("a refusal keeps its whole body: what a Pool edit's 409 and 400 carry besides the message", async () => {
+  fakeFetch(() => new Response(JSON.stringify({ error: "stale", code: "stale", now: { base: "sha256:bb" }, problems: ["p"] }), { status: 409 }));
+  const err = await get("/pools").catch((e) => e);
+  assert.equal(err.code, "stale");
+  assert.deepEqual(err.body.now, { base: "sha256:bb" });
+  assert.deepEqual(err.body.problems, ["p"]);
+});
+
 test("401 calls the unauthorized handler and throws", async () => {
   let fired = 0;
   setUnauthorizedHandler(() => fired++);

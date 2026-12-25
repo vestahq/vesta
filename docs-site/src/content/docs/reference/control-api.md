@@ -196,19 +196,22 @@ request recorded before they were kept or served through a peer. None of it is c
 request, `{class, requests, rerouted, ok, errors, cancelled, rerouted_ok, rerouted_errors, rerouted_cancelled}`.
 `proposal` is the order of members the saved Auditions and Exams favour, when it differs from the Pool's.
 
-`cookbook` is this Host's own Cookbook as an edit starts from it, whatever `?fleet=1` says: `{head, pools_base, dirty}`. `head` is
+`cookbook` is this Host's own Cookbook as an edit starts from it, whatever `?fleet=1` says: `{head, pools_base, pools, dirty}`. `head` is
 the commit the Cookbook is on, `pools_base` the hash of each Pool's entry in `vesta/pools.json` as the file holds it (the
-`base` `POST /pools/edit` wants; a Registry's Pool has none) and `dirty` whether that file has uncommitted changes. It is `null`
+`base` `POST /pools/edit` wants; a Registry's Pool has none), `pools` each of those entries as it is written, in the shape
+`POST /pools/edit` takes (`{members, strategies, min_verdicts, unknown, reserve}`: what the Pool's editor starts from) and `dirty`
+whether that file has uncommitted changes. It is `null`
 on a Host that does not write its Cookbook.
 
 ### `GET /pools/candidates`
 
 `?pool=NAME` (required; 400 without it, 404 for a Pool this Host's Catalog does not hold, a Registry's included) lists what the
-Pool's editor may add, from this Host's Catalog. Replies `{aliases, models}`. Each Alias is `{alias, host, capability, vision,
+Pool's editor may add, from this Host's Catalog: an Alias is listed when a Host of the Fleet serves it, `host` being the one that
+does (this Host's cards first, then each peer's, as a Pool member is routed). Replies `{aliases, models}`. Each Alias is `{alias, host, capability, vision,
 ctx, can_add, why}` with `capability` `chat`, `image`, `transcribe` or `""`; each Provider model is `{plan, model, holders,
 can_add, why}`, `holders` being the Harnesses that hold the Plan. `can_add` is false, and `why` says so, for a member the Pool
 already lists, an Alias of another Capability than the Pool's Alias members, and a model of a Plan Vesta cannot serve (it has a
-key). It changes nothing.
+key). It changes nothing. The web UI may call it.
 
 ### `POST /pools/order`
 

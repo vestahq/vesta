@@ -44,12 +44,23 @@ type PoolsReply struct {
 }
 
 // CookbookBlock is the state of this Host's Cookbook a Pool edit starts from: its HEAD, the hash of each Pool's entry in
-// vesta/pools.json as the file holds it (POST /pools/edit's base; a Registry's Pool has none), and whether that file has
-// uncommitted changes.
+// vesta/pools.json as the file holds it (POST /pools/edit's base; a Registry's Pool has none), each of those entries
+// as it is written, and whether that file has uncommitted changes.
 type CookbookBlock struct {
-	Head      string            `json:"head"`
-	PoolsBase map[string]string `json:"pools_base"`
-	Dirty     bool              `json:"dirty"`
+	Head      string              `json:"head"`
+	PoolsBase map[string]string   `json:"pools_base"`
+	Pools     map[string]PoolSpec `json:"pools"`
+	Dirty     bool                `json:"dirty"`
+}
+
+// PoolSpec is a Pool as vesta/pools.json writes it, the shape POST /pools/edit takes: its members (an Alias is a
+// string, a Provider member an object), the Strategies it applies, and its step Strategy's settings.
+type PoolSpec struct {
+	Members     []cookbook.PoolMember `json:"members"`
+	Strategies  []string              `json:"strategies"`
+	MinVerdicts int                   `json:"min_verdicts"`
+	Unknown     string                `json:"unknown"`
+	Reserve     bool                  `json:"reserve"`
 }
 
 // PoolReport is one Pool: its members in order, what each did over the window, the switches it would have avoided,

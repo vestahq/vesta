@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"github.com/vestahq/vesta/internal/cookbook"
+	"github.com/vestahq/vesta/internal/fleet"
 	"github.com/vestahq/vesta/internal/httpjson"
 )
 
@@ -21,14 +22,16 @@ func cookbookBlock(ctx context.Context, d Deps) *CookbookBlock {
 	if d.Drafts == nil {
 		return nil
 	}
-	b := &CookbookBlock{PoolsBase: map[string]string{}}
+	b := &CookbookBlock{PoolsBase: map[string]string{}, Pools: map[string]PoolSpec{}}
 	b.Head, _ = d.Drafts.Head(ctx)
 	b.Dirty, _, _ = d.Drafts.Uncommitted(ctx, poolsFile)
 	if raw, err := os.ReadFile(filepath.Join(d.Host.Cookbook, filepath.FromSlash(poolsFile))); err == nil {
 		if pools, err := cookbook.ParsePools(raw); err == nil {
-			for name := range pools {
+			for name, p := range pools {
 				if base, err := cookbook.PoolBase(raw, name); err == nil {
 					b.PoolsBase[name] = base
+					b.Pools[name] = PoolSpec{Members: append([]cookbook.PoolMember{}, p.Members...), Strategies: append([]string{}, p.Strategies...),
+						MinVerdicts: p.MinVerdicts, Unknown: p.Unknown, Reserve: p.Reserve}
 				}
 			}
 		}
@@ -42,7 +45,8 @@ type CandidatesReply struct {
 	Models  []ModelCandidate `json:"models"`
 }
 
-// AliasCandidate is an Alias this Host serves. Why says what keeps it out when CanAdd is false.
+// AliasCandidate is an Alias some Host of the Fleet serves, Host being the one that does (this Host's cards first, then each
+// peer's, as a Pool member is routed). Why says what keeps it out when CanAdd is false.
 type AliasCandidate struct {
 	Alias      string `json:"alias"`
 	Host       string `json:"host"`
@@ -62,8 +66,8 @@ type ModelCandidate struct {
 	Why     string   `json:"why"`
 }
 
-// poolsCandidatesRoute is GET /pools/candidates?pool=NAME: every Alias of this Host's Catalog and every Provider model
-// of its Plans, with whether the Pool may take it. A Pool's Alias members all serve one Capability, so an Alias of
+// poolsCandidatesRoute is GET /pools/candidates?pool=NAME: every Alias of this Host's Catalog that a Host of the Fleet
+// serves and every Provider model of its Plans, with whether the Pool may take it. A Pool's Alias members all serve one Capability, so an Alias of
 // another one cannot join; a member already listed cannot join twice; a Plan with a key is not served yet. A Pool the
 // Catalog does not hold is a 404; a Registry's Pool is answered like any other.
 func poolsCandidatesRoute(d Deps) http.HandlerFunc {
@@ -83,6 +87,15 @@ func poolsCandidatesRoute(d Deps) http.HandlerFunc {
 			writeError(w, http.StatusNotFound, fmt.Errorf("no Pool %q", name))
 			return
 		}
+		peers := fleet.PeersOf(d.Fleet)
+		route := func(alias string) (cookbook.Offer, string, error) {
+			t, err := fleet.Route(cat, d.Host.Cards, peers, alias)
+			host := d.Host.Name
+			if t.Peer != nil {
+				host = t.Peer.Name
+			}
+			return t.Offer, host, err
+		}
 		listed := map[string]bool{}
 		poolCap, capOf := "", ""
 		for _, m := range pool.Members {
@@ -90,17 +103,17 @@ func poolsCandidatesRoute(d Deps) http.HandlerFunc {
 			if m.Alias == "" || poolCap != "" {
 				continue
 			}
-			if o, err := cat.Offer(m.Alias, d.Host.Cards); err == nil {
+			if o, _, err := route(m.Alias); err == nil {
 				poolCap, capOf = o.Capability(), m.Alias
 			}
 		}
 		reply := CandidatesReply{Aliases: []AliasCandidate{}, Models: []ModelCandidate{}}
 		for _, alias := range slices.Sorted(maps.Keys(cat.Aliases)) {
-			o, err := cat.Offer(alias, d.Host.Cards)
+			o, host, err := route(alias)
 			if errors.Is(err, cookbook.ErrNoRecipe) {
 				continue
 			}
-			c := AliasCandidate{Alias: alias, Host: d.Host.Name}
+			c := AliasCandidate{Alias: alias, Host: host}
 			switch {
 			case err != nil:
 				c.Why = err.Error()
