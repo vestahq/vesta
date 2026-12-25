@@ -8,6 +8,7 @@ import { ApiError, get, post } from "./api.js";
 import { colorVar } from "./colors.js";
 import { compact, esc, num, stamp, unixSec } from "./format.js";
 import { graphHTML, sentence } from "./poolgraph.js";
+import { replayBody, replayKey, stripHTML, vsHTML } from "./poolreplay.js";
 import { change, changedMembers, emptyWhatIf, peerNote, resetMember, scenarioHTML, scenarioOf, setSwitch, tokensAt, whatIfBody, whatIfCount, whatIfHTML, whatIfNote, winnerLine } from "./poolscenario.js";
 import { examStatusText, examTone, poolReasonText, skipText } from "./reasons.js";
 import { clientLabel, providerName } from "./requests.js";
@@ -215,7 +216,7 @@ export function graphSlotHTML(pool, index, result, opts = {}) {
 
 // poolHTML is one Pool's section; focus is the Pool the URL names, confirm the Pool whose proposed order asks to be
 // written, graph the html of its graph (graphSlotHTML).
-export function poolHTML(pool, focus = "", confirm = "", graph = "") {
+export function poolHTML(pool, focus = "", confirm = "", graph = "", replay = "") {
   const roles = (pool.roles || []).length
     ? `<ul class="plain who-roles">${pool.roles.map((c) => roleHTML(c, pool.kept)).join("")}</ul>`
     : `<p class="fsub">No Role points at this Pool: no Harness takes a model from it for a Role.</p>`;
@@ -230,7 +231,7 @@ export function poolHTML(pool, focus = "", confirm = "", graph = "") {
   const id = esc(pool.name);
   return `<section class="card panel pool${focus === pool.name ? " focus" : ""}" id="pool-${id}" data-pool="${id}" aria-labelledby="pool-h-${id}">` +
     `<div class="panel-head"><h2 id="pool-h-${id}" tabindex="-1" class="mono">${id}</h2>${reserve}<span class="fsub psum">${esc(poolSummary(pool))}</span></div>` +
-    `<div class="pg-slot" data-pool="${id}">${graph}</div>` +
+    `<div class="pg-slot" data-pool="${id}">${graph}</div>${replay}` +
     `<div class="pool-grid"><div class="pool-who"><h3 class="sub-h">Sent by</h3>${roles}</div><div class="pool-who"><h3 class="sub-h">Clients, last 7 days</h3>${clients}</div></div>` +
     `${stepHTML(pool)}<h3 class="sub-h">Newest requests</h3>${recent}${advice}${orderHTML(pool, confirm === pool.name)}</section>`;
 }
@@ -238,7 +239,7 @@ export function poolHTML(pool, focus = "", confirm = "", graph = "") {
 // ---- the view ----
 
 const TALL_MEDIA = "(max-width: 760px)"; // the graph is drawn tall, down a spine, at or under this width
-const view = { visible: false, data: null, seq: 0, focus: "", confirm: "", scenario: scenarioOf(PRESETS[0]), whatIf: {}, sheet: false, graphs: {}, runs: {}, open: null };
+const view = { visible: false, data: null, seq: 0, focus: "", confirm: "", scenario: scenarioOf(PRESETS[0]), whatIf: {}, sheet: false, graphs: {}, runs: {}, open: null, replay: null };
 const RERUN_AFTER = 150; // ms a change waits for the next one before the dry run is asked again
 let notify = () => {};
 let fail = () => {};
@@ -261,6 +262,44 @@ function barHTML() {
   return scenarioHTML(view.scenario, { pools, presets: PRESETS, open: view.sheet, win: reply ? winnerLine(pool.name, sentence(reply).text) : "", peers: peerNote(replies.filter(Boolean)) });
 }
 
+// replayOf is the recorded request replayed on pool, or null.
+const replayOf = (pool) => (view.replay?.pool === pool.name ? (pool.recent || []).find((r) => replayKey(r) === view.replay.key) ?? null : null);
+
+// replayHTML is a Pool's strip of recent requests and the Then vs now of the one replayed.
+function replayHTML(pool) {
+  const strip = stripHTML(pool, replayOf(pool) ? view.replay.key : "");
+  return strip && `${strip}<div class="pg-vs" data-pool="${esc(pool.name)}" aria-live="polite">${vsOf(pool)}</div>`;
+}
+
+// vsOf is the Then vs now of a Pool; a reply that answers another request than the replayed one is not shown.
+function vsOf(pool) {
+  const r = replayOf(pool);
+  const res = view.graphs[pool.name];
+  return vsHTML(pool, r, res?.reply && res.key === view.replay?.key ? res.reply : null);
+}
+
+// paintVs draws one Pool's Then vs now again, in place.
+function paintVs(name) {
+  const pool = poolsOf().find((p) => p.name === name);
+  const vs = [...$("pools-body").querySelectorAll(".pg-vs")].find((el) => el.dataset.pool === name);
+  if (pool && vs) vs.innerHTML = vsOf(pool);
+}
+
+// setReplay replays the request keyed key on pool ("" for none): the strips show which is pressed, no preset is pressed
+// while one is replayed, and the Pool is tried again. The other Pools keep the scenario.
+function setReplay(pool, key) {
+  const was = view.replay?.pool;
+  view.replay = key ? { pool, key } : null;
+  const body = $("pools-body");
+  for (const b of body.querySelectorAll(".pg-req")) b.setAttribute("aria-pressed", String(Boolean(key) && b.dataset.pool === pool && b.dataset.replay === key));
+  for (const b of body.querySelectorAll("[data-preset]")) b.setAttribute("aria-pressed", String(!view.replay && b.dataset.preset === view.scenario.preset));
+  for (const p of poolsOf()) {
+    if (p.name !== pool && p.name !== was) continue;
+    paintVs(p.name);
+    void explainOne(p);
+  }
+}
+
 function render() {
   const el = $("pools-body");
   const d = view.data;
@@ -278,7 +317,7 @@ function render() {
     ? `<p class="pnotice" role="status">No answer from ${lost.map((p) => esc(p.reason ? `${p.name} (${p.reason})` : p.name)).join(", ")}: their members and requests are left out.</p>`
     : "";
   el.innerHTML = notes + (pools.length
-    ? barHTML() + pools.map((p, i) => poolHTML(p, view.focus, view.confirm, graphOf(p, i))).join("")
+    ? barHTML() + pools.map((p, i) => poolHTML(p, view.focus, view.confirm, graphOf(p, i), replayHTML(p))).join("")
     : `<p class="empty"><span class="empty-h">No Pools</span><span class="empty-p">The Cookbook's vesta/pools.json lists each Pool and its members in order: Aliases, and a Provider's models through a Plan.</span></p>`);
 }
 
@@ -292,6 +331,7 @@ function paintGraph(name) {
   const key = was?.dataset?.whatif && slot.contains(was) ? [was.dataset.member, was.dataset.whatif] : null;
   slot.innerHTML = graphOf(poolsOf()[i], i);
   if (key) [...slot.querySelectorAll("[data-whatif]")].find((el) => el.dataset.member === key[0] && el.dataset.whatif === key[1])?.focus({ preventScroll: true });
+  paintVs(name);
   paintStatus();
 }
 
@@ -332,15 +372,18 @@ function paintBar() {
 async function explainOne(p, fresh = false) {
   const run = (view.runs[p.name] = (view.runs[p.name] || 0) + 1);
   const what = whatIfBody(view.whatIf[p.name]);
+  const rec = replayOf(p);
+  const key = rec ? view.replay.key : "";
+  const body = rec ? { ...replayBody(p, rec), ...(what ? { what_if: what } : {}), ...(fresh ? { fresh: true } : {}) } : explainBody(p, view.scenario, { whatIf: what, fresh });
   let result;
   try {
     const [reply, real] = await Promise.all([
-      post("/pools/explain", explainBody(p, view.scenario, { whatIf: what, fresh })),
-      what ? post("/pools/explain", explainBody(p, view.scenario)).catch(() => undefined) : undefined,
+      post("/pools/explain", body),
+      what ? post("/pools/explain", rec ? replayBody(p, rec) : explainBody(p, view.scenario)).catch(() => undefined) : undefined,
     ]);
-    result = { reply, real };
+    result = { key, reply, real };
   } catch (err) {
-    result = { error: err.message };
+    result = { key, error: err.message };
   }
   if (run !== view.runs[p.name]) return;
   view.graphs[p.name] = result;
@@ -440,6 +483,7 @@ export function setPoolsNav({ pool }) {
 export function setPoolsHost() {
   view.seq++;
   view.runs = {};
+  view.replay = null;
   view.whatIf = {};
   stopRerun();
   view.data = null;
@@ -485,6 +529,7 @@ function pin(node) {
 // is tried again.
 function setScenario(field, value) {
   view.scenario = change(view.scenario, field, value);
+  clearReplay();
   const body = $("pools-body");
   for (const x of body.querySelectorAll("[data-preset]")) x.setAttribute("aria-pressed", "false");
   if (field === "tokens") {
@@ -493,6 +538,15 @@ function setScenario(field, value) {
     body.querySelector("#pg-tokens")?.setAttribute("aria-valuetext", `${compact(value)} tokens`);
   }
   rerun();
+}
+
+// clearReplay ends the replay of a scenario change: the strips show none pressed and Then vs now goes.
+function clearReplay() {
+  if (!view.replay) return;
+  const pool = view.replay.pool;
+  view.replay = null;
+  for (const b of $("pools-body").querySelectorAll(".pg-req")) b.setAttribute("aria-pressed", "false");
+  paintVs(pool);
 }
 
 // setWhatIf applies a switch of a member's popover to its Pool's state. The popover stays open under the pointer and the
@@ -534,8 +588,18 @@ export function initPools(deps) {
     if (!b) return;
     if (b.hasAttribute("data-preset")) {
       view.scenario = scenarioOf(PRESETS.find((p) => p.id === b.dataset.preset) ?? PRESETS[0]);
+      clearReplay();
       paintBar();
       return void rerun();
+    }
+    if (b.hasAttribute("data-replay")) {
+      const on = view.replay?.pool === b.dataset.pool && view.replay.key === b.dataset.replay;
+      return void setReplay(b.dataset.pool, on ? "" : b.dataset.replay);
+    }
+    if (b.hasAttribute("data-replay-back")) {
+      const pool = view.replay?.pool;
+      setReplay(pool, "");
+      return void body.querySelector(`.pg-req[data-pool="${pool}"]`)?.focus();
     }
     if (b.hasAttribute("data-sheet")) {
       view.sheet = !view.sheet;
