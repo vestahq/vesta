@@ -218,6 +218,48 @@ export const shots = {
       await page.locator("#vram-chart canvas").waitFor({ timeout: 15_000 });
     },
   },
+  // Pools: a recent request replayed on the Pool: the graph lights the path it takes now and Then vs now sets it against the record.
+  "pools-replay": {
+    async run(page) {
+      await view(page, "pools");
+      await page.locator("#pool-auto .pg").waitFor({ timeout: 15_000 });
+      await page.locator("#pool-auto [data-replay]").first().click();
+      await page.locator("#pool-auto .pg-vs").getByText(/now/i).first().waitFor({ timeout: 15_000 });
+      await settle(page, 2000);
+      return around(page, ["#pool-auto"], 12);
+    },
+    after: async (page) => {
+      await page.locator("#pool-auto [data-replay-back]").first().click();
+      await settle(page, 500);
+    },
+  },
+  // Pools: editing in place: auto with its first member moved down, the step Strategy on, the check clean and the one-line diff.
+  "pools-edit": {
+    async run(page) {
+      await view(page, "pools");
+      await page.locator("#pool-auto [data-edit-start]").click();
+      await page.locator("#pool-auto .pg-drag").first().waitFor({ timeout: 10_000 });
+      await page.locator("#pool-auto .pg-node").nth(0).locator("[data-move='1']").click();
+      await page.locator("#pool-auto [data-edit-step='on']").click();
+      await page.waitForFunction(() => document.querySelector("#pool-auto .pe-check")?.dataset.check === "valid", null, { timeout: 15_000 });
+      await page.locator("#pool-auto .pe-details summary").click();
+      await settle(page, 1500);
+      return around(page, ["#pool-auto"], 12);
+    },
+  },
+  // Pools: the same edit saved: the Hosts' strip, each one on the commit, waiting for it, or not answering.
+  "pools-saved": {
+    async run(page) {
+      await page.locator("#pool-auto [data-edit-save]").click();
+      await page.locator("#pool-auto .pe-rollout li").nth(1).waitFor({ timeout: 15_000 });
+      await settle(page, 2500);
+      return around(page, ["#pool-auto"], 12);
+    },
+    after: async (page) => {
+      await page.click('[data-view="telemetry"]');
+      await page.locator("#vram-chart canvas").waitFor({ timeout: 15_000 });
+    },
+  },
   // Plans, Roles and Auditions: the Roles view, Plans and Roles.
   roles: {
     async run(page) {

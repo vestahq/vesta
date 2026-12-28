@@ -1,6 +1,6 @@
 # A visual editor and request tester for Pools
 
-Design only: nothing here changes Go, UI or Cookbook code. The decision is [ADR 0022](../../adr/0022-pool-editor-and-explain.md)
+Implemented: the dry run, the graph, the scenario bar, replay and editing in place are built, and the user docs are `docs-site/.../guides/pools.md`. The decision is [ADR 0022](../../adr/0022-pool-editor-and-explain.md)
 (accepted). The owner wants a screen that makes Pools easy to understand and edit: see each Pool as a flow, and try
 different kinds of requests to see where each would go and why.
 

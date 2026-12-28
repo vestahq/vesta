@@ -69,7 +69,7 @@ the requests seen, those rerouted and how both ended (ok, error, cancelled).
 
 When the saved Auditions and Exams favour another order of a Pool's members (those fit for the most classes first, ties
 in your order), `vesta pools` adds an advice line and the Pools view offers *Apply proposed order*, which shows the
-change and, once confirmed, rewrites `vesta/pools.json` in the Cookbook and commits it. Nothing edits a Pool otherwise.
+change and, once confirmed, rewrites `vesta/pools.json` in the Cookbook and commits it. [Edit a Pool](#edit-a-pool-in-the-web-ui) changes anything else.
 
 The Pools view (`#view=pools`, and `&pool=NAME` for one Pool, which the Pool tag of a request in Recent requests links to)
 shows what each Pool decides, over the last 7 days and across the Fleet. All of it is what Vesta already records or
@@ -116,12 +116,68 @@ computes from the Cookbook, the Plans' readings and the Fit; `GET /pools` carrie
 
 <figure class="vesta-shot"><a href="/docs/shots/pools.png"><img class="shot" src="/docs/shots/pools.png" width="1070" height="1107" alt="The Pools view: the scenario bar with its presets and controls, and the auto Pool drawn as a graph from the request to the answer, the path the request takes lit and the members it drops hanging on dashed curves with the check that dropped each, then who sends to it and its newest requests" loading="lazy" decoding="async"></a></figure>
 
+A replayed request: the strip of recent requests, the graph lit for the path it takes now and *Then vs now* beside what the Pool recorded.
+
+<figure class="vesta-shot"><a href="/docs/shots/pools-replay.png"><img class="shot" src="/docs/shots/pools-replay.png" width="1084" height="1176" alt="The auto Pool with a recent request replayed: the graph lights the path that request would take now, and Then vs now sets the member and reason recorded against the member that answers today and says why they differ" loading="lazy" decoding="async"></a></figure>
+
 `vesta pools` shows each Pool across the Fleet over the last 30 days (`--since 7d` or `--since 12h` for another
 window), asking each peer: its members in order with the Host that serves each, their speed, how many of the Pool's
 requests each answered and why (`ready` without a switch, `first` or `context` with a load), how many times each
 loaded on its Host whoever asked, the switches the Pool would have avoided per client (requests that named a member's
 Alias and switched a card away from another member that takes what they needed), advice such as a later member on the
 same Host that is faster and takes everything the first does, and the peers it could not reach.
+
+## Edit a Pool in the web UI
+
+The Pools view edits a Pool where it is drawn. **Edit NAME** on a Pool gives its nodes a handle, a remove button and Move up
+and Move down; one Pool is edited at a time. It appears only on a Host's own view and only for a Pool that Host's
+`vesta/pools.json` holds. A Pool that comes from a Registry is read-only, with a sentence that says to copy it into the
+Cookbook's `pools.json`, and a peer's view never edits.
+
+- **Reorder** by dragging a node by its handle (it lifts, and a dashed line shows where it lands; Escape puts it back), or
+  with Move up and Move down, which keep the keyboard on the member that moved and say where it went.
+- **Add a member** opens a list below the graph: the Aliases some Host of the Fleet serves, with the Host and Capability,
+  and the Provider models of the Plans. One that cannot join is disabled with its reason: it is already a member, it is
+  of another Capability than the Pool's, or its Plan has a key.
+- **Step Strategy** is *Off*, *Shadow* or *On*; Shadow and On also show what a member with no evidence does (*Keep* or
+  *Drop*) and how many judged pairs a group needs ([Choosing by what the step asks](#choosing-by-what-the-step-asks)).
+- **The graph follows the change.** The path lit is the one the Pool as edited takes, so you see where a request goes
+  before you save anything, and the scenario bar and the what-if switches still work on it.
+- **The check is on the graph.** After each change the Pool is checked as `vesta cookbook check` would check it. A problem is
+  written under the graph, in the check's own sentence, and drawn on the member it names (an image model in a chat Pool turns
+  that node red). Save stays off while there is one. A clean change says so, with how many lines of `vesta/pools.json` it
+  changes, and *Show the diff* opens that change. *Discard* drops it. On a phone the controls are a sheet fixed to the
+  bottom of the screen: collapsed it keeps the check, Save and Discard and the winner sentence, and its handle opens the rest.
+
+<figure class="vesta-shot"><a href="/docs/shots/pools-edit.png"><img class="shot" src="/docs/shots/pools-edit.png" width="1084" height="1304" alt="The auto Pool being edited: its nodes with handles and Move and remove buttons, glimmer moved to first place and the step Strategy On, the line that vesta cookbook check is clean with one line changed, Save and Discard, and the diff of vesta/pools.json" loading="lazy" decoding="async"></a></figure>
+
+**Save** replaces that Pool's entry in the Cookbook's `vesta/pools.json` and leaves every other entry as it was, commits the
+file, pushes it and loads the Cookbook on this Host at once, so this Host serves the new Pool and its dry runs answer for
+it from then on. It is `POST /pools/edit` ([control API](/docs/reference/control-api/#post-poolsedit)), the one `vesta`
+code that *Apply proposed order* uses. Two cases stop it before it writes, and the screen says which:
+
+- **`vesta/pools.json` has changes that are not committed** (you edited it by hand). The screen shows git's diff and offers
+  *Include them in this commit* or *Leave them, keep editing*.
+- **The Pool changed since you opened it** (another tab, or a pull). The screen shows the Pool as it is now; *Reload* it and
+  redo the change. A change to another Pool does not count.
+
+A push that fails (no upstream, a remote that refuses, a rebase that conflicts) leaves the commit on this Host, and the
+screen says `Saved on this Host, not pushed` with the reason.
+
+### What happens on every Host
+
+The Cookbook is one git repo, so a Pool changes on the Fleet when its commit arrives, not when you press Save. The Host
+that saved has it at once. A peer whose `host.json` sets [`pull_cookbook`](/docs/reference/settings/) pulls about every
+minute and swaps in the new Catalog, or refuses it and keeps the old one; a peer without it has the commit when you pull in
+its Cookbook. After a save, a strip under the graph asks each Host's `vesta metrics` every 3 seconds for two minutes, or until
+every Host is on the commit, and says for each one:
+
+- `dev: 7a4489a`, the Host is on the commit;
+- `dev-peer: waiting, on 1b808a4`, it still has the old one (with why its pull failed, when it did);
+- `dev-peer: refuses the new Cookbook: ...`, its Catalog error, which you fix in the Cookbook and the next commit replaces;
+- `dev-down: not answering`, or `dev-old: older vesta, cannot say`, a Host whose `vesta` predates the report.
+
+<figure class="vesta-shot"><a href="/docs/shots/pools-saved.png"><img class="shot" src="/docs/shots/pools-saved.png" width="1084" height="1256" alt="The auto Pool after Save: a strip under the graph says Saved with the commit, that dev is on it, dev-peer is waiting on the old commit, dev-old is an older vesta that cannot say and dev-down is not answering" loading="lazy" decoding="async"></a></figure>
 
 ## Where would a request go?
 
