@@ -70,8 +70,10 @@ A tag `vX.Y.Z` on `main` publishes a GitHub Release (`.github/workflows/release.
 builds `vesta` with `CGO_ENABLED=0` for linux/amd64, linux/arm64 and darwin/arm64, with the tag and the commit stamped in
 (`vesta version` prints both, as does `vesta --version`), into `vesta_X.Y.Z_OS_ARCH.tar.gz` (the binary and `LICENSE`) and a
 `checksums.txt`; the workflow installs those archives in a clean container with `site/install.sh` before it publishes
-them, with generated notes (`vX.Y.Z-rc1` makes a pre-release). Versions are `0.x` until the CLI settles; nothing is signed.
-`go install github.com/vestahq/vesta/cmd/vesta@latest` resolves to the newest tag and reports it.
+them, with the notes in `docs/release-notes/vX.Y.Z.md` when that file exists, then the generated list of pull requests
+(`vX.Y.Z-rc1` makes a pre-release; any other tag becomes the latest, which `install.sh` takes). Versions are `0.x` until
+the CLI settles; nothing is signed. `go install github.com/vestahq/vesta/cmd/vesta@latest` resolves to the newest tag
+and reports it.
 
 `site/install.sh` is what getvesta.app/install.sh serves (published with the landing page): it picks the
 archive for the OS and architecture, takes the latest release (`VESTA_VERSION=v0.1.0` for another), refuses a download
