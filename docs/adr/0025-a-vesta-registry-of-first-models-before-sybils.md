@@ -1,8 +1,7 @@
 # A small Vesta Registry of tested first models is read before Sybil's
 
-Status: accepted (2026-12-28, the maintainer) for the catalogue, its format and the order it is read in; the rest is
-proposed until the pull request that adds this page is merged. Narrows [0016](0016-registry-is-shared-cookbook-is-yours.md),
-which kept content out of "a second catalogue".
+Status: accepted (2026-12-28, the maintainer), with the nine answers under "Decisions taken on review". Narrows
+[0016](0016-registry-is-shared-cookbook-is-yours.md), which kept content out of "a second catalogue".
 
 A tester's Mac (an M6 with 24 GB) got no first model. Sybil's Registry has no card for that chip with that memory, so
 `vesta init` took the nearest smaller Apple card, `apple-m4-24gb`, as an estimate; that card's only recipe is a 27B
@@ -93,3 +92,21 @@ memory left, a proof shows chat and tools at 20 tok/s or more, it downloads in 8
 - `vestahq/recipes` needs its own CI: Sybil's `lab.py check` at Sybil's HEAD, a load with Vesta, an evidence file per
   recipe with the Probe passed, the image allowlist, and the clash and withdrawal rules against Sybil's HEAD (on each
   pull request and daily).
+
+## Decisions taken on review
+
+1. The repo is `vestahq/recipes`, MIT, created empty by the maintainer; text says "the Vesta Registry", never "the
+   recipes repo".
+2. A machine class reaches a card through `proxy` copies of the reference recipe onto each sibling card, not a fallback
+   in `vesta suggest`.
+3. Each class's reference card is its slowest common card; Apple Silicon 24 GB comes first, on the tester's M6.
+4. A tester's measurements qualify without a re-run when the evidence has the `vesta prove` log hash, the Probe output
+   and the `vesta suggest` pick.
+5. The evidence always publishes the Probe; an Exam report's summary and hash only when the maintainer ran one; never
+   the Exercises.
+6. Only recipes measured on their own card, and new card files, go upstream; `proxy` copies only if Sybil's maintainer
+   asks for them.
+7. The maintainer edits and posts the drafted issue to Sybil's Registry himself.
+8. A recipe stays in the Vesta Registry after Sybil merges it; CI keeps the two copies equal.
+9. A second `vesta init` turns the default one-directory `registry` into the list and never changes a list written by
+   hand; Sybil's recipes then show the Source `sybil`, not `registry`.
