@@ -3,20 +3,21 @@ package exam
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
 
 // attemptFixture is a repo of two commits and an Exercise at the first, an isolated TMPDIR to look for leftovers in,
-// and a Harness whose omp is the script body.
+// and a Harness whose omp is the script body, with @REPO@ standing for the repo's path. The Harness runs in a jail
+// with none of the caller's environment, so a script tells what it saw by writing it in its tree (written reads it).
 func attemptFixture(t *testing.T, script string) (Exercise, Harness, string) {
 	t.Helper()
 	tmp := t.TempDir()
@@ -32,7 +33,7 @@ func attemptFixture(t *testing.T, script string) (Exercise, Harness, string) {
 	git(t, repo, "add", "-A")
 	git(t, repo, "commit", "-q", "-m", "second")
 	bin := filepath.Join(t.TempDir(), "omp")
-	os.WriteFile(bin, []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 9.9.9; exit 0; fi\n"+script), 0o755)
+	os.WriteFile(bin, []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 9.9.9; exit 0; fi\n"+strings.ReplaceAll(script, "@REPO@", repo)), 0o755)
 	key := filepath.Join(t.TempDir(), "k")
 	os.WriteFile(key, []byte("vk-test\n"), 0o600)
 	x := Exercise{ID: "ex-1", Repo: Repo{Name: "r", Path: repo}, Parent: parent, Instructions: "make it two"}
@@ -43,6 +44,27 @@ func leftovers(t *testing.T, tmp string) []string {
 	t.Helper()
 	m, _ := filepath.Glob(filepath.Join(tmp, "vesta-attempt-*"))
 	return m
+}
+
+// written is what the Attempt wrote in the new file name of its tree, read from its diff.
+func written(t *testing.T, a Attempt, name string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(a.Diff, "diff --git a/"+name+" b/"+name+"\n")
+	if !ok {
+		t.Fatalf("the Attempt wrote no %s: diff %q, stop %s %s", name, a.Diff, a.Stop, a.Detail)
+	}
+	rest, _, _ = strings.Cut(rest, "\ndiff --git ")
+	var b strings.Builder
+	hunk := false
+	for _, l := range strings.Split(rest, "\n") {
+		switch {
+		case strings.HasPrefix(l, "@@"):
+			hunk = true
+		case hunk && strings.HasPrefix(l, "+"):
+			b.WriteString(l[1:] + "\n")
+		}
+	}
+	return b.String()
 }
 
 const happyScript = `
@@ -80,40 +102,24 @@ func TestAttemptCountsDiffsAndLeavesNothing(t *testing.T) {
 }
 
 func TestAttemptTreeHasOnlyTheParent(t *testing.T) {
-	x, h, _ := attemptFixture(t, `git log --oneline | wc -l > ../seen; ls >> ../seen; git remote | wc -l >> ../seen; cp ../seen "$SEEN"`+"\n")
-	seen := filepath.Join(t.TempDir(), "seen")
-	t.Setenv("SEEN", seen)
-	h.Omp = wrapEnv(t, h.Omp)
-	if _, err := RunAttempt(context.Background(), x, 1, h); err != nil {
+	x, h, _ := attemptFixture(t, `{ git log --oneline | wc -l; ls; git remote | wc -l; } > ../seen; mv ../seen seen`+"\n")
+	a, err := RunAttempt(context.Background(), x, 1, h)
+	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := os.ReadFile(seen)
-	got := strings.Fields(string(b))
-	if strings.Join(got, " ") != "1 a.txt 0" {
+	if got := strings.Fields(written(t, a, "seen")); strings.Join(got, " ") != "1 a.txt 0" {
 		t.Fatalf("tree saw %q", got)
 	}
 }
 
-// wrapEnv returns a script that passes SEEN through: Harness.environment drops the caller's environment.
-func wrapEnv(t *testing.T, bin string) string {
-	t.Helper()
-	w := filepath.Join(t.TempDir(), "omp")
-	os.WriteFile(w, []byte("#!/bin/sh\nSEEN="+os.Getenv("SEEN")+" exec "+bin+" \"$@\"\n"), 0o755)
-	return w
-}
-
 func TestAttemptEnvironmentIsolated(t *testing.T) {
-	x, h, _ := attemptFixture(t, `env > "$OUT"`+"\n")
-	out := filepath.Join(t.TempDir(), "env")
-	w := filepath.Join(t.TempDir(), "omp")
-	os.WriteFile(w, []byte("#!/bin/sh\nOUT="+out+" exec "+h.Omp+" \"$@\"\n"), 0o755)
-	h.Omp = w
+	x, h, _ := attemptFixture(t, `env > seen`+"\n")
 	t.Setenv("SECRET_TOKEN", "leak")
-	if _, err := RunAttempt(context.Background(), x, 1, h); err != nil {
+	a, err := RunAttempt(context.Background(), x, 1, h)
+	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := os.ReadFile(out)
-	env := string(b)
+	env := written(t, a, "seen")
 	if strings.Contains(env, "leak") || strings.Contains(env, "SECRET_TOKEN") {
 		t.Fatal("the caller's environment reached the Harness")
 	}
@@ -128,35 +134,26 @@ func TestAttemptEnvironmentIsolated(t *testing.T) {
 }
 
 func TestAttemptNetworkOptIn(t *testing.T) {
-	x, h, _ := attemptFixture(t, `env > "$OUT"`+"\n")
-	out := filepath.Join(t.TempDir(), "env")
-	w := filepath.Join(t.TempDir(), "omp")
-	os.WriteFile(w, []byte("#!/bin/sh\nOUT="+out+" exec "+h.Omp+" \"$@\"\n"), 0o755)
-	h.Omp, h.Network = w, true
-	if _, err := RunAttempt(context.Background(), x, 1, h); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(out)
-	if strings.Contains(string(b), "PROXY") || strings.Contains(string(b), "GOPROXY=off") {
-		t.Fatalf("network opt-in still denies:\n%s", b)
-	}
-}
-
-// alive reports whether the process named in file is running.
-func alive(t *testing.T, file string) bool {
-	t.Helper()
-	b, err := os.ReadFile(file)
+	x, h, _ := attemptFixture(t, `env > seen`+"\n")
+	h.Network = true
+	a, err := RunAttempt(context.Background(), x, 1, h)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
-	return syscall.Kill(pid, 0) == nil
+	if env := written(t, a, "seen"); strings.Contains(env, "PROXY") || strings.Contains(env, "GOPROXY=off") {
+		t.Fatalf("network opt-in still denies:\n%s", env)
+	}
+}
+
+// alive reports whether a process whose command line holds marker is running.
+func alive(marker string) bool {
+	return exec.Command("pgrep", "-f", marker).Run() == nil
 }
 
 func TestAttemptCaps(t *testing.T) {
-	pidfile := filepath.Join(t.TempDir(), "pid")
-	spin := `sleep 60 &
-echo $! > ` + pidfile + `
+	// A sleep no other process runs, to look for after the Attempt (the jail's pids are not the caller's).
+	marker := fmt.Sprintf("sleep 60.%06d", time.Now().UnixNano()%1e6)
+	spin := marker + ` &
 for i in 1 2 3 4 5 6; do echo '{"type":"turn_start"}'; done
 sleep 60
 `
@@ -169,7 +166,6 @@ sleep 60
 		{"wall", func(h *Harness) { h.Turns = 100; h.Wall = 300 * time.Millisecond }, StopWall},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			os.Remove(pidfile)
 			x, h, tmp := attemptFixture(t, spin)
 			tc.tweak(&h)
 			start := time.Now()
@@ -181,7 +177,7 @@ sleep 60
 				t.Fatalf("stop = %q after %v: %+v", a.Stop, time.Since(start), a)
 			}
 			time.Sleep(100 * time.Millisecond)
-			if alive(t, pidfile) {
+			if alive(marker) {
 				t.Fatal("a process of the Harness outlived the Attempt")
 			}
 			if l := leftovers(t, tmp); len(l) != 0 {
@@ -307,31 +303,25 @@ func TestAttemptKeepsWhatItCommitted(t *testing.T) {
 }
 
 func TestAttemptTreeDoesNotNameTheRepo(t *testing.T) {
-	x, h, _ := attemptFixture(t, `ls .git > ../seen; grep -rl "$REPO" .git >> ../seen; cp ../seen "$SEEN"`+"\n")
-	seen := filepath.Join(t.TempDir(), "seen")
-	t.Setenv("SEEN", seen)
-	h.Omp = wrapEnv(t, h.Omp)
-	h.Omp = envScript(t, h.Omp, "REPO="+x.Repo.Path)
-	if _, err := RunAttempt(context.Background(), x, 1, h); err != nil {
+	x, h, _ := attemptFixture(t, `{ ls .git; grep -rl "@REPO@" .git; } > ../seen; mv ../seen seen`+"\n")
+	a, err := RunAttempt(context.Background(), x, 1, h)
+	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := os.ReadFile(seen)
-	if strings.Contains(string(b), "FETCH_HEAD") || strings.Contains(string(b), "/") {
-		t.Fatalf(".git holds a trace of where the tree came from: %q", b)
+	if seen := written(t, a, "seen"); !strings.Contains(seen, "HEAD") || strings.Contains(seen, "FETCH_HEAD") || strings.Contains(seen, "/") {
+		t.Fatalf(".git holds a trace of where the tree came from: %q", seen)
 	}
 }
 
 func TestAttemptRunsTheSetupBeforeTheHarness(t *testing.T) {
-	x, h, _ := attemptFixture(t, `cp .git/ready "$SEEN"`+"\n")
+	x, h, _ := attemptFixture(t, `cp .git/ready seen`+"\n")
 	x.Setup = "echo installed > .git/ready"
-	seen := filepath.Join(t.TempDir(), "seen")
-	t.Setenv("SEEN", seen)
-	h.Omp = wrapEnv(t, h.Omp)
-	if _, err := RunAttempt(context.Background(), x, 1, h); err != nil {
+	a, err := RunAttempt(context.Background(), x, 1, h)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(seen); strings.TrimSpace(string(b)) != "installed" {
-		t.Fatalf("the harness saw %q", b)
+	if seen := written(t, a, "seen"); strings.TrimSpace(seen) != "installed" {
+		t.Fatalf("the harness saw %q", seen)
 	}
 	x.Setup = "echo nope >&2; exit 3"
 	if _, err := RunAttempt(context.Background(), x, 1, h); err == nil || !strings.Contains(err.Error(), "nope") {
@@ -339,10 +329,30 @@ func TestAttemptRunsTheSetupBeforeTheHarness(t *testing.T) {
 	}
 }
 
-// envScript returns a script that sets one more variable before running bin.
-func envScript(t *testing.T, bin, kv string) string {
-	t.Helper()
-	w := filepath.Join(t.TempDir(), "omp")
-	os.WriteFile(w, []byte("#!/bin/sh\n"+kv+" exec "+bin+" \"$@\"\n"), 0o755)
-	return w
+// An Exam built on another Host names a path that is not here: the Attempt fetches the commit from the repo's url into
+// this Host's cache, once.
+func TestAttemptFetchesARepoThatIsNotHere(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", data)
+	x, h, _ := attemptFixture(t, "echo two > a.txt\n")
+	x.Repo.URL, x.Repo.Path = x.Repo.Path, filepath.Join(t.TempDir(), "gone")
+	for i := range 2 {
+		a, err := RunAttempt(context.Background(), x, 1, h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(a.Diff, "+two") {
+			t.Fatalf("diff %q, stop %s %s", a.Diff, a.Stop, a.Detail)
+		}
+		if i == 0 {
+			os.RemoveAll(x.Repo.URL) // the second Attempt must need only the cache
+		}
+	}
+	if m, _ := filepath.Glob(filepath.Join(data, "vesta", "exam-repos", "cache", "r-*.git")); len(m) != 1 {
+		t.Fatalf("cache %v", m)
+	}
+	x.Repo.URL = ""
+	if _, err := RunAttempt(context.Background(), x, 1, h); err == nil || !strings.Contains(err.Error(), "no url") {
+		t.Fatalf("a repo neither here nor fetchable: %v", err)
+	}
 }

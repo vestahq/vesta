@@ -3,11 +3,10 @@ package exam
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -72,8 +71,8 @@ func TestRunCheckUsesTheMergesTestsNotTheAttempts(t *testing.T) {
 
 func TestRunCheckEndsAtTheCapAndKillsWhatItStarted(t *testing.T) {
 	x, tmp := gradeFixture(t)
-	pidFile := filepath.Join(t.TempDir(), "pid")
-	x.Check.Command = "sleep 60 & echo $! > " + pidFile + "; wait"
+	marker := fmt.Sprintf("sleep 60.%06d", time.Now().UnixNano()%1e6)
+	x.Check.Command = marker + " & wait"
 	start := time.Now()
 	res, err := RunCheck(context.Background(), x, twoDiff, 300*time.Millisecond)
 	if err != nil || res.Passed || !strings.Contains(res.Error, "took more than") {
@@ -82,14 +81,9 @@ func TestRunCheckEndsAtTheCapAndKillsWhatItStarted(t *testing.T) {
 	if time.Since(start) > 10*time.Second {
 		t.Fatalf("took %s", time.Since(start))
 	}
-	b, _ := os.ReadFile(pidFile)
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil {
-		t.Fatalf("the check wrote no pid: %q", b)
-	}
 	time.Sleep(100 * time.Millisecond)
-	if syscall.Kill(pid, 0) == nil {
-		t.Fatalf("process %d outlived the check", pid)
+	if alive(marker) {
+		t.Fatal("a process of the check outlived it")
 	}
 	if l := gradeLeftovers(t, tmp); len(l) != 0 {
 		t.Fatalf("leftover directories %v", l)

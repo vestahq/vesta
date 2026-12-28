@@ -103,7 +103,8 @@ a task written by hand (`vesta exam add`).
 _Avoid_: case, test item
 
 **Attempt**:
-One run of one model on one Exercise in a clean checkout.
+One run of one model on one Exercise in a clean checkout, in a jail that shows it none of the owner's files (Linux,
+bubblewrap; ADR 0024).
 _Avoid_: try, run
 
 **Grade**:

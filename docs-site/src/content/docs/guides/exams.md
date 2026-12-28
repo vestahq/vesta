@@ -53,17 +53,58 @@ a held card, a bad key) is an error, not a failed Probe.
 [--network] [--client exam] [--url URL] [--omp omp]` runs the Attempts of an Exam's Exercises, one at a time, through one
 Harness for every model: `omp -p` with its tools, pointed at this Host's endpoint as the Client `exam`, the model forced to
 `MODEL`. Each Attempt gets a new directory with a shallow clone of the Exercise's parent commit (no later history, no
-remote, so no reference diff), a `HOME` and omp agent directory of its own and an environment that passes on only `PATH`
-and what Go needs; the directory and any process the Harness left are removed when the Attempt ends. A wall-time cap
+remote, so no reference diff), a `HOME`, `TMPDIR` and omp agent directory of its own and an environment that passes on
+only `PATH` and what Go needs, and on Linux it runs in a jail that shows it nothing of yours (see
+[Isolation](#isolation)); the directory and any process the Harness left are removed when the Attempt ends. A wall-time cap
 (`--wall`, 20 minutes) and a turn cap (`--turns`, 60) end it, and Ctrl-C cancels the run. Unless `--network` is given, the
 Harness's proxy variables point at a closed port and only the endpoint is exempt, so a tool that honors them cannot
-reach anything else (a first version: a process that ignores proxies is not stopped; containers come later). `--mode`
+reach anything else (a process that ignores proxies is not stopped: the jail is about files, not the network). `--mode`
 is `strict` (omp's own tool-call parser sees the model's reply as is), `forgiving` (a loopback proxy first repairs a
 call's arguments given as an object, in a code fence, with a trailing comma or encoded twice, and a tool name in the
 wrong case, and counts the calls it changed) or `both`, the default, which runs every Exercise in each; the gap between
 them says whether a model is poor or only badly parsed. Each Attempt prints how it ended (`done`, `wall`, `turns`,
 `cancelled` or `error`), its turns, tool calls and failed ones, silent stops and files changed; `--json` also carries
 the diff it left, output tokens, cost and the Harness version for grading. It does not grade.
+
+### Isolation
+
+A candidate that could read your files could solve an Exercise by reading its fix in your clone of the repo, or in the
+Cookbook, which holds every reference diff. So on Linux the Harness, the Exercise's setup and the check that grades the
+Attempt run under [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`): the filesystem is read-only, your
+home directory, `/tmp`, `/var/tmp`, `/run` (your runtime directory, the Docker socket), Vesta's own directories and the
+Exercise's repo are empty, and the processes get their own PIDs and `/proc`. What they need to run comes back
+read-only: each directory on `PATH` that was hidden (with its prefix, so `~/.cargo` or a node install keeps its
+libraries), the programs linked from there, omp itself, `GOROOT`, `GOPATH` and the Go module cache; the Attempt's
+directory and the Go build cache are the only places it can write. A toolchain you reach some other way (a shell
+function, an `nvm` hook) is not there.
+
+Without a working `bwrap`, `vesta exam attempt`, `vesta exam grade` and the web UI's run refuse, saying why. Install it
+with your package manager (`apt install bubblewrap`, `dnf install bubblewrap`, `pacman -S bubblewrap`). On Ubuntu 23.10
+and later, AppArmor stops unprivileged programs from making the user namespace `bwrap` needs ("setting up uid map:
+Permission denied"); give `bwrap` a profile that allows it:
+
+```sh
+sudo tee /etc/apparmor.d/bwrap >/dev/null <<'EOF'
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+EOF
+sudo apparmor_parser -r /etc/apparmor.d/bwrap
+```
+
+That lets any program use `bwrap` to make a user namespace, which is what the restriction was keeping from them; the
+other way, `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`, lifts it for every program.
+
+On a Mac there is no jail yet: the Attempts and checks can read whatever you can, so keep that in mind before trusting a
+report built there.
+
+An Exercise names its repo twice: `repo.path`, where it was built, and `repo.url`, its origin. An Attempt uses the path
+when it is a repository on this Host that holds the Exercise's commit; otherwise it fetches that commit from the url into
+`~/.local/share/vesta/exam-repos/cache/` once and keeps it there, so an Exam built on one Host runs on another, and
+survives the repo moving. A repo with no origin makes an Exam that runs only where it was built.
 
 ## Grading
 
