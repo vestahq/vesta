@@ -25,12 +25,12 @@ const catalogEvery = 10 * time.Second
 // loadCatalog reads h's Cookbook and Registries, merges them and checks the result: what serve does at start and on
 // every reload.
 func loadCatalog(h config.Host) (*cookbook.Catalog, error) {
-	return loadCatalogFrom(h.Cookbook, h.Registry)
+	return loadCatalogFrom(h.Cookbook, h.Registry, h.Cards)
 }
 
 // loadCatalogFrom is loadCatalog for the Cookbook at cookbookDir and the Registries regs.
-func loadCatalogFrom(cookbookDir string, regs config.Registries) (*cookbook.Catalog, error) {
-	_, cat, err := loadMergedFrom(cookbookDir, regs)
+func loadCatalogFrom(cookbookDir string, regs config.Registries, cards []string) (*cookbook.Catalog, error) {
+	_, cat, err := loadMergedFrom(cookbookDir, regs, cards)
 	if err != nil {
 		return nil, err
 	}

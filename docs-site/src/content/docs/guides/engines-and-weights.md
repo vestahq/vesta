@@ -95,10 +95,14 @@ archive:
 `vesta install` downloads it, refuses it when its sha256 is not the pinned one, unpacks it (a `.tar.gz`; a path or link
 that leaves the directory is refused) into `$XDG_DATA_HOME/vesta/engines/<launch id>/<first 12 hex of the sha256>/`,
 links the weights into the run directory, runs `archive.prepare` there once (`${engine}` is the unpacked directory, in
-`command` too) and writes the mark last. A changed archive is a changed pin, so a recipe's proofs of the old build stop
+`command` too) and writes the mark last. A `command` whose first word is a relative path (`llama-b11182/llama-server`, as
+the Registry's Metal launches write it) is found in the unpacked directory; the engine starts in the run directory, so
+the weights' paths stay relative to it. A changed archive is a changed pin, so a recipe's proofs of the old build stop
 counting, and `--force` does not download an archive again whose directory is already there. The Cookbook example in
 `internal/cookbook/testdata/apple` has the Apple cards (`cards/apple/`, `unifiedMemory`, backend `metal`), the llama.cpp
-Metal engine profile, the MLX one and a recipe for each to copy. `vesta cookbook init` on a Mac writes the Apple cards and the two engine profiles into the new Cookbook. A Registry
+Metal engine profile, the MLX one, the Apple starter's launch and a recipe for each to copy. `vesta cookbook init` on a
+Mac writes the Apple cards, the two engine profiles and the starter's launch into the new Cookbook; `vesta init` adds the
+starter's recipe for the Mac's card. A Registry
 Metal launch whose `install` is a plain `https://...tar.gz#sha256=<hex>` is read as the archive kind. A host launch
 whose `install` is a pip or shell hint is not installable by Vesta: `vesta install` refuses it and prints the hint.
 

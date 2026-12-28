@@ -102,6 +102,9 @@ func suggestHere(o starter.Options) (starter.Result, string, error) {
 	return starter.Select(in, o), in.Card, nil
 }
 
+// starterMachine is the machine starterInput reads the room and memory of; tests replace it.
+var starterMachine = fit.Real
+
 // starterEnv says what this machine can install with; tests replace it.
 var starterEnv = func() (docker, nix bool) {
 	_, derr := exec.LookPath("docker")
@@ -117,7 +120,7 @@ func starterInput(h config.Host, cat *cookbook.Catalog) (starter.Input, error) {
 	if err != nil {
 		return starter.Input{}, err
 	}
-	m := fit.Real
+	m := starterMachine
 	room := m.Room(h)
 	mem := m.Memory(h, gpumem.Unified(h, cat.Cards))
 	var sized []sizing
@@ -133,23 +136,30 @@ func starterInput(h config.Host, cat *cookbook.Catalog) (starter.Input, error) {
 		if err != nil {
 			return starter.Input{}, err
 		}
-		c := starter.Candidate{Recipe: r.ID, Model: r.Model, Card: r.Card, Proofs: r.Proof, Short: cmpOr(v.Room, v.Card)}
+		c := starter.Candidate{Recipe: r.ID, Model: r.Model, Card: r.Card, Proofs: r.Proof, Short: cmpOr(v.Room, v.Card),
+			Own: r.Source == config.CookbookSource, ProvenOn: r.Kin}
 		c.Index, _ = discover.IndexOf(cat, r.Model)
 		c.Installable, c.Manual = installable(v.Launch, docker, nix)
 		c.Memory = uint64(cat.Cards[r.Card].VRAMGB) * units.GiB
 		if mem.Unified {
 			c.Memory = mem.Limit
 		}
+		// The card memory it takes: its weights and its KV cache x 1.10 (Fit's estimate), the KV cache read from the
+		// weights' header (on this Host, else from the hub along with their size).
+		wanted := c.Installable && c.Short == ""
 		switch disk := v.NeedGiB("disk_gb"); {
 		case disk > 0:
-			c.Need = uint64(disk * units.GiB * 1.1)
+			c.Need = uint64((disk*units.GiB + float64(v.KV.Bytes)) * 1.1)
 			if len(v.Missing) > 0 {
 				c.Download = uint64(disk * units.GiB)
+				if wanted {
+					sized = append(sized, sizing{at: len(in.Candidates), launch: v.Launch, kvOnly: true})
+				}
 			}
 		case len(v.Missing) == 0 && v.OnDisk() > 0:
-			c.Need = v.OnDisk() * 11 / 10
-		case len(v.Missing) > 0 && c.Installable && c.Short == "" && starter.Qualifies(c.Proofs):
-			sized = append(sized, sizing{len(in.Candidates), v.Missing})
+			c.Need = (v.OnDisk() + v.KV.Bytes) * 11 / 10
+		case len(v.Missing) > 0 && wanted:
+			sized = append(sized, sizing{at: len(in.Candidates), weights: v.Missing, launch: v.Launch})
 		}
 		in.Candidates = append(in.Candidates, c)
 	}
@@ -164,19 +174,23 @@ func cmpOr(a, b string) string {
 	return b
 }
 
-// sizing is a candidate whose weights' size the Registry does not say: its index in the snapshot and the weights to
-// list.
+// sizing is a candidate whose weights are not on this Host: its index in the snapshot, the weights to list when the
+// Registry does not say their size, and its launch, whose KV cache the weights' header sizes. kvOnly is set when the
+// size is known and only the KV cache is to be added.
 type sizing struct {
 	at      int
 	weights []cookbook.Weights
+	launch  cookbook.Launch
+	kvOnly  bool
 }
 
 // weightsLeft is the bytes still to download for w (weights.Remaining); tests replace it.
 var weightsLeft = weights.Remaining
 
 // sizeFromHub fills Need and Download of the candidates in sized from the weights' listing (the Cookbook's weights
-// lock, else the hub). They run together, each for at most sizeWait; one whose listing cannot be read stays of
-// unknown size, and is not suggested.
+// lock, else the hub), and adds the KV cache their header gives. They run together, each for at most sizeWait; one
+// whose listing cannot be read stays of unknown size, and is not suggested. A KV cache that cannot be read adds
+// nothing: the fit of the weights alone is still worth saying.
 func sizeFromHub(h config.Host, cs []starter.Candidate, sized []sizing) {
 	var wg sync.WaitGroup
 	for _, s := range sized {
@@ -185,6 +199,11 @@ func sizeFromHub(h config.Host, cs []starter.Candidate, sized []sizing) {
 			defer wg.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), sizeWait)
 			defer cancel()
+			kv, _ := launchKV(ctx, h, s.launch)
+			if s.kvOnly {
+				cs[s.at].Need += kv.Bytes * 11 / 10
+				return
+			}
 			var total uint64
 			for _, w := range s.weights {
 				n, err := weightsLeft(ctx, h, w)
@@ -193,11 +212,14 @@ func sizeFromHub(h config.Host, cs []starter.Candidate, sized []sizing) {
 				}
 				total += n
 			}
-			cs[s.at].Download, cs[s.at].Need = total, total*11/10
+			cs[s.at].Download, cs[s.at].Need = total, (total+kv.Bytes)*11/10
 		}()
 	}
 	wg.Wait()
 }
+
+// launchKV is a launch's KV cache (fit.KVCache); tests replace it.
+var launchKV = fit.KVCache
 
 // sizeWait bounds the listing of one recipe's weights.
 const sizeWait = 8 * time.Second
@@ -259,7 +281,14 @@ func printSuggestion(out io.Writer, res starter.Result, all bool) {
 			if !p.Installed {
 				dl = units.Bytes(p.Download)
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%.0f\t%s\n", p.Recipe, index, p.TPS, dl)
+			tps := fmt.Sprintf("%.0f", p.TPS)
+			switch {
+			case p.Unproven:
+				tps = "unproven"
+			case p.ProvenOn != "":
+				tps += " (" + p.ProvenOn + ")"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", p.Recipe, index, tps, dl)
 		}
 		_ = tw.Flush()
 		fmt.Fprintf(out, "try the first: vesta try  (or vesta try RECIPE)\n")

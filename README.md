@@ -19,7 +19,7 @@ What Vesta runs on. This table is the one statement of support; the landing page
 | Host | Status | Needs |
 |---|---|---|
 | Linux, NVIDIA | Supported (daily-driven) | Docker with the [NVIDIA container toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html); Nix only for recipes built from Nix |
-| macOS, Apple Silicon | Experimental: built and tested in CI, never yet run on a real Mac | Nothing else for llama.cpp (an archive); [`uv`](https://docs.astral.sh/uv/) or `python3.12` and macOS 14 or later for MLX. There is no Berth or Docker |
+| macOS, Apple Silicon | Experimental: built and tested in CI, not yet seen answering on a real Mac | Nothing else for llama.cpp (an archive); [`uv`](https://docs.astral.sh/uv/) or `python3.12` and macOS 14 or later for MLX. There is no Berth or Docker |
 | Linux, AMD RDNA3 or RDNA4 | Not supported yet | Berth supports the card; Vesta has not been tried on it |
 | Linux x86-64 with no supported GPU (Intel, older AMD, none) | Evaluation only | Docker. `vesta init --cpu` runs small models on the CPU, slowly; `vesta try` answers with LFM3 1.7B |
 | Windows | Not supported | |

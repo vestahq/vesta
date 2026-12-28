@@ -10,7 +10,7 @@ What Vesta runs on. This table is the one statement of support; the landing page
 | Host | Status | Needs |
 |---|---|---|
 | Linux, NVIDIA | Supported (daily-driven) | Docker with the [NVIDIA container toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html); Nix only for recipes built from Nix |
-| macOS, Apple Silicon | Experimental: built and tested in CI, never yet run on a real Mac | Nothing else for llama.cpp (an archive); [`uv`](https://docs.astral.sh/uv/) or `python3.12` and macOS 14 or later for MLX. There is no Berth or Docker |
+| macOS, Apple Silicon | Experimental: built and tested in CI, not yet seen answering on a real Mac | Nothing else for llama.cpp (an archive); [`uv`](https://docs.astral.sh/uv/) or `python3.12` and macOS 14 or later for MLX. There is no Berth or Docker |
 | Linux, AMD RDNA3 or RDNA4 | Not supported yet | Berth supports the card; Vesta has not been tried on it |
 | Linux x86-64 with no supported GPU (Intel, older AMD, none) | Evaluation only | Docker. `vesta init --cpu` runs small models on the CPU, slowly; `vesta try` answers with LFM3 1.7B |
 | Windows | Not supported | |
@@ -34,15 +34,18 @@ writes `host.json` and starts the user service, without `sudo`. It asks about th
 the tailnet address; `--yes` asks nothing. A second run repairs what is missing and changes nothing else.
 `vesta init --dry-run` prints every file it would write and command it would run first. To do the steps yourself, follow
 [Set up a Host by hand](/docs/start/set-up-a-host-by-hand/); on a Mac, `vesta init` makes the Host with the local
-Executor and a LaunchAgent.
+Executor and a LaunchAgent, names the card after the Mac's chip and memory (`apple-m6-24gb`), and leaves Docker alone if
+it is installed.
 
 With no supported GPU, install Docker first (and add yourself to the `docker` group), then run `vesta init --cpu` in
 place of `vesta init`: a CPU evaluation Host runs small models slowly, and its first answer to `vesta try` can take
 minutes. On a machine without a systemd user session (a container, WSL without systemd) add `--no-service` and start
 `vesta serve` yourself.
 
-`vesta try` picks a model that fits this card and has a proof of chat and tool requests at 20 tok/s or more, installs and
-starts it under a short alias, and asks it one question. To choose the model yourself, run `vesta models` (what this
+`vesta try` picks a model that fits this card, its KV cache included, and has a proof of chat and tool requests at 20
+tok/s or more, installs and starts it under a short alias, and asks it one question. A Mac also takes the recipes proven
+on its chip with less memory; with none, `vesta try` picks the Apple starter `vesta init` wrote (LFM3 1.7B at a 32K
+context). To choose the model yourself, run `vesta models` (what this
 Host's GPU can run), then `vesta install MODEL && vesta up MODEL` and `vesta alias add MODEL`; the first alias is the
 default. `vesta connect` writes the config of a Harness, a coding tool such as Claude Code, so it calls the endpoint.
 

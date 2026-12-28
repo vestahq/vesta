@@ -244,6 +244,9 @@ type Recipe struct {
 	Draft   bool           `json:"-"` // read from drafts/
 	Source  string         `json:"-"` // "cookbook", or the name of the Registry it was read from
 	Path    string         `json:"-"` // file path relative to its source directory, "drafts/nvidia/<card>/<stem>.json"
+	// Kin is the card the recipe was written for when it is offered on a larger Mac of the same chip (AdoptHostCards);
+	// "" for a recipe of its own card. Its proofs are that card's.
+	Kin string `json:"-"`
 }
 
 // Adapter is a LoRA adapter a recipe applies over its weights: a file or directory at Path inside the pinned Weights

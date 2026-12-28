@@ -299,7 +299,7 @@ func TestFitEstimateFits(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := fit.Answer{Recipe: recipeID, Card: "rtx-5090-32gb", Fits: "yes", VRAM: 110, RAM: 0, Disk: 100,
-		Source: "estimate", Detail: "weights files only x 1.10 (no KV cache); against 32.0 GiB (no recent sample; card total)"}
+		Source: "estimate", Detail: "weights files only x 1.10 (no KV cache: Vesta sizes it from a GGUF model only); against 32.0 GiB (no recent sample; card total)"}
 	if got != want {
 		t.Fatalf("Fit = %+v, want %+v", got, want)
 	}
@@ -485,7 +485,7 @@ func TestFitEstimateSubtractsOtherProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := fit.Answer{Recipe: recipeID, Card: "rtx-5090-32gb", Fits: "no", VRAM: uint64(26*gib) * 11 / 10, Disk: uint64(26 * gib),
-		Source: "estimate", Detail: "weights files only x 1.10 (no KV cache); against 24.9 GiB free (card 31.8, other processes 6.9, sample 40s old)"}
+		Source: "estimate", Detail: "weights files only x 1.10 (no KV cache: Vesta sizes it from a GGUF model only); against 24.9 GiB free (card 31.8, other processes 6.9, sample 40s old)"}
 	if got != want {
 		t.Fatalf("Fit = %+v, want %+v", got, want)
 	}

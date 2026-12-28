@@ -150,7 +150,6 @@ type hardware struct {
 	nvidia []preflight.GPU
 	amd    []string
 	apple  string // card id of this Mac, or ""
-	mem    uint64 // GiB of an Apple card
 }
 
 // summary is the detected hardware in a few words, "" when there is none.
@@ -180,7 +179,6 @@ func detect(ctx context.Context, env initEnv) hardware {
 		var n uint64
 		if _, serr := fmt.Sscan(strings.TrimSpace(mem), &n); err == nil && merr == nil && serr == nil && n > 0 {
 			hw.apple = preflight.AppleCardID(brand, n)
-			hw.mem = n >> 30
 		}
 	}
 	return hw
@@ -214,13 +212,9 @@ func chooseCard(cat *cookbook.Catalog, hw hardware) (id string, estimate bool, w
 		}
 		return "", false, fmt.Sprintf("no card of the Registry is as small as %s; name one with --card ID", hw.nvidia[0])
 	case hw.apple != "":
-		if _, ok := cat.Cards[hw.apple]; ok {
-			return hw.apple, false, ""
-		}
-		if id := nearest("apple", int(hw.mem)); id != "" {
-			return id, true, ""
-		}
-		return "", false, fmt.Sprintf("the Registry has no card for %s; name one with --card ID", hw.apple)
+		// Every Mac is its own card, whether a card file names it or not (cookbook.AppleCard), and it takes the
+		// recipes of its chip with less memory (Catalog.AdoptHostCards): no nearest card stands in for it.
+		return hw.apple, false, ""
 	case len(hw.amd) > 0:
 		var amd []string
 		for id, c := range cat.Cards {
@@ -525,6 +519,7 @@ func runInitWith(ctx context.Context, o initOpts, env initEnv, out io.Writer) er
 		}
 	}
 	if cat != nil && card != "<card>" {
+		cat.AdoptHostCards([]string{card})
 		if _, ok := cat.Cards[card]; !ok {
 			return fmt.Errorf("the Registry has no card %q; vesta models lists the cards it knows", card)
 		}
@@ -541,13 +536,29 @@ func runInitWith(ctx context.Context, o initOpts, env initEnv, out io.Writer) er
 		cookDir = env.ask(o, out, "Where should your Cookbook live? [~/vesta-cookbook]", def)
 	}
 	cookDir = expandHome(cookDir, env.home)
+	// A Mac's Cookbook holds the Apple starter for its card: a first model for any Mac, which vesta try picks when no
+	// proven recipe qualifies.
+	var appleStarter []cookbook.SeedFile
+	if _, _, apple := cookbook.AppleChip(card); apple && env.goos == "darwin" {
+		if appleStarter, err = cookbook.AppleStarter(card); err != nil {
+			return err
+		}
+	}
 	if entries, err := os.ReadDir(cookDir); err == nil && len(entries) > 0 {
 		act.say("the Cookbook is already at " + cookDir)
+		if missing := missingSeeds(cookDir, appleStarter); len(missing) > 0 {
+			if err := act.do("add the Apple starter for "+card+" to the Cookbook", func() error {
+				return addSeeds(cookDir, missing, "Add the Apple starter for "+card)
+			}, seedPaths(missing)...); err != nil {
+				return err
+			}
+		}
 	} else if err := act.do("create the Cookbook (a git repo) in "+cookDir, func() error {
 		var extra []cookbook.SeedFile
 		if o.cpu {
 			extra = append(extra, cpuStarter)
 		}
+		extra = append(extra, appleStarter...)
 		res, err := createCookbook(cookDir, extra...)
 		if res.Note != "" {
 			fmt.Fprintln(out, "note: "+res.Note)

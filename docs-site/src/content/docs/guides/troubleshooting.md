@@ -30,7 +30,8 @@ card. `warn executor` on a Mac: a container recipe cannot start there (Docker on
 
 `fail card`: `cards` in `host.json` names another card than the machine has, so every fit and model list answers for the
 wrong one. Edit `cards` to the id `doctor` prints. `warn card`: the card is not in the Catalog; add a card file to your
-Cookbook's `cards/`.
+Cookbook's `cards/`. `warn apple card`: `cards` is not this Mac's chip and memory; put the id `doctor` prints there
+(a Mac needs no card file), or run `vesta init` again.
 
 ## nvidia driver
 

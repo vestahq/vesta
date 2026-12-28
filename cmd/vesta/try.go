@@ -80,7 +80,7 @@ func runTry(args []string, out io.Writer) error {
 		if !p.Installed {
 			dl = "downloads " + units.Bytes(p.Download)
 		}
-		fmt.Fprintf(steps, "trying %s (%s, %.0f tok/s proven on this card)\n", p.Recipe, dl, p.TPS)
+		fmt.Fprintf(steps, "trying %s (%s, %s)\n", p.Recipe, dl, p.Evidence())
 		recipeID = p.Recipe
 	}
 	if err := runInstall([]string{recipeID}, steps); err != nil {
