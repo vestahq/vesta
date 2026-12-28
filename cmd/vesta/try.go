@@ -14,6 +14,7 @@ import (
 
 	"github.com/vestahq/vesta/internal/clients"
 	"github.com/vestahq/vesta/internal/config"
+	"github.com/vestahq/vesta/internal/duration"
 	"github.com/vestahq/vesta/internal/fleet"
 	"github.com/vestahq/vesta/internal/starter"
 	"github.com/vestahq/vesta/internal/units"
@@ -147,6 +148,9 @@ func askWithRetry(base, key, model string, wait time.Duration) (tryReply, error)
 	}
 }
 
+// askTimeout is how long ask waits for the answer.
+const askTimeout = 5 * time.Minute
+
 // ask sends the one chat request to base and times it. status is the HTTP status, 0 when none came.
 func ask(base, key, model string) (rep tryReply, status int, err error) {
 	body, _ := json.Marshal(map[string]any{
@@ -155,7 +159,7 @@ func ask(base, key, model string) (rep tryReply, status int, err error) {
 		"max_tokens": 400,
 		"stream":     false,
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), askTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(base, "/")+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
@@ -166,6 +170,10 @@ func ask(base, key, model string) (rep tryReply, status int, err error) {
 	start := time.Now()
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			// The model is up and still answering: on a CPU evaluation Host or a busy card a first answer can take this long.
+			err = fmt.Errorf("no answer within %s; it is still running, so vesta try asks it again", duration.Short(askTimeout))
+		}
 		return rep, 0, err
 	}
 	defer resp.Body.Close()

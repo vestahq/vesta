@@ -36,6 +36,11 @@ the tailnet address; `--yes` asks nothing. A second run repairs what is missing 
 [Set up a Host by hand](/docs/start/set-up-a-host-by-hand/); on a Mac, `vesta init` makes the Host with the local
 Executor and a LaunchAgent.
 
+With no supported GPU, install Docker first (and add yourself to the `docker` group), then run `vesta init --cpu` in
+place of `vesta init`: a CPU evaluation Host runs small models slowly, and its first answer to `vesta try` can take
+minutes. On a machine without a systemd user session (a container, WSL without systemd) add `--no-service` and start
+`vesta serve` yourself.
+
 `vesta try` picks a model that fits this card and has a proof of chat and tool requests at 20 tok/s or more, installs and
 starts it under a short alias, and asks it one question. To choose the model yourself, run `vesta models` (what this
 Host's GPU can run), then `vesta install MODEL && vesta up MODEL` and `vesta alias add MODEL`; the first alias is the

@@ -76,7 +76,7 @@ main() {
 
 	tag=${VESTA_VERSION:-}
 	if [ -z "$tag" ]; then
-		tag=$(latest_tag) || die "cannot find the latest release of $repo; set VESTA_VERSION to a tag, such as v0.1.0"
+		tag=$(latest_tag) || die "cannot find the latest release of $repo; set VESTA_VERSION to a tag listed at https://github.com/$repo/releases"
 	fi
 	case $tag in
 	v[0-9]*) ;;

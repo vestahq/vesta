@@ -407,6 +407,15 @@ func runInitWith(ctx context.Context, o initOpts, env initEnv, out io.Writer) er
 	probe := config.Host{Executor: executor}
 	var blocking []preflight.Finding
 	for _, f := range preflight.Machine(ctx, probe, nil, env.pre) {
+		// The service needs the user session even where the executor does not; without it, stop before writing anything,
+		// unless the owner runs vesta serve by hand.
+		if f.Check == "user session" && f.Level == preflight.Warn && !o.noService {
+			f.Level = preflight.Error
+			if f.Fix != "" {
+				f.Fix += "; or "
+			}
+			f.Fix += "pass --no-service and run vesta serve yourself"
+		}
 		if f.Level != preflight.Error {
 			continue
 		}
