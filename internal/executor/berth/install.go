@@ -19,13 +19,21 @@ import (
 	"github.com/vestahq/vesta/internal/usersession"
 )
 
-// Release is the Berth version vesta pins. SHA256 is the linux/amd64 binary's digest from SHA256SUMS of that release;
-// the install refuses any other bytes.
-const (
-	ReleaseVersion = "v0.6.1"
-	ReleaseURL     = "https://github.com/T-Crypt/berth/releases/download/v0.6.1/berth-linux-amd64"
-	ReleaseSHA256  = "f2c68deaccc9e198c66de2e6c67b1063641661e463c9197de9a62f779b1c8f4d"
-)
+// ReleaseVersion is the Berth version vesta pins. releaseSHA256 is the digest of each of its Linux binaries, from that
+// release's SHA256SUMS; the install refuses any other bytes.
+const ReleaseVersion = "v0.6.1"
+
+var releaseSHA256 = map[string]string{
+	"amd64": "f2c68deaccc9e198c66de2e6c67b1063641661e463c9197de9a62f779b1c8f4d",
+	"arm64": "c3ad7e45076ce3fec37c1aabdc7902ed8b692fa828e96a964feeda8a251c22c1",
+}
+
+// release is the URL and digest of the pinned Berth binary for the architecture arch (GOARCH); ok is false when that
+// release has none.
+func release(arch string) (url, sha string, ok bool) {
+	sha, ok = releaseSHA256[arch]
+	return "https://github.com/T-Crypt/berth/releases/download/" + ReleaseVersion + "/berth-linux-" + arch, sha, ok
+}
 
 // maxRelease bounds the download; the release binary is a few tens of MiB.
 const maxRelease = 256 << 20
@@ -43,8 +51,8 @@ type Runner func(ctx context.Context, out io.Writer, name string, args ...string
 type InstallOptions struct {
 	Bin        string // where the berth binary goes (host.json berth.bin)
 	ConfigPath string // berth.toml; written when missing
-	URL        string // "" = ReleaseURL
-	SHA256     string // "" = ReleaseSHA256
+	URL        string // "" = the pinned release's binary for this architecture
+	SHA256     string // "" = its digest
 	Service    bool   // ConfigPath must be ServiceConfigPath: the unit runs `berth daemon` without --config
 	Run        Runner // nil = run the command
 	// Session says why there is no systemd user session, to explain a failed `berth service install`; nil asks this
@@ -59,11 +67,17 @@ type InstallOptions struct {
 // so it runs the new one.
 func Install(ctx context.Context, o InstallOptions) error {
 	url, want := o.URL, o.SHA256
-	if url == "" {
-		url = ReleaseURL
-	}
-	if want == "" {
-		want = ReleaseSHA256
+	if url == "" || want == "" {
+		u, sum, ok := release(runtime.GOARCH)
+		if !ok {
+			return fmt.Errorf("berth %s has no linux/%s binary", ReleaseVersion, runtime.GOARCH)
+		}
+		if url == "" {
+			url = u
+		}
+		if want == "" {
+			want = sum
+		}
 	}
 	run := o.Run
 	if run == nil {

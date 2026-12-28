@@ -415,3 +415,17 @@ func TestInstallServiceSetsRestartAlways(t *testing.T) {
 		t.Errorf("drop-in = %q, %v; want Restart=always and RestartSec=2", got, err)
 	}
 }
+
+// An arm64 Host gets Berth's arm64 binary, not the amd64 one that would not run there; an architecture Berth does not
+// ship refuses before downloading.
+func TestReleasePerArchitecture(t *testing.T) {
+	for arch, file := range map[string]string{"amd64": "berth-linux-amd64", "arm64": "berth-linux-arm64"} {
+		url, sum, ok := release(arch)
+		if !ok || !strings.HasSuffix(url, "/"+ReleaseVersion+"/"+file) || len(sum) != 64 {
+			t.Errorf("%s: %s %s %v", arch, url, sum, ok)
+		}
+	}
+	if _, _, ok := release("riscv64"); ok {
+		t.Fatal("riscv64 has no Berth binary")
+	}
+}
