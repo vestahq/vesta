@@ -51,14 +51,16 @@ export function users(data, sel = null) {
   const work = (vals) => vals.reduce((s, v, i) => s + (inSel(i) ? (v / 100) * data.sampled[i] : 0), 0);
   const by = new Map();
   for (const u of data.users) {
+    const did = sel ? work(u.load) : u.load_s;
+    if (sel && !(did > 0)) continue;
     let g = by.get(u.client);
     if (!g) by.set(u.client, (g = { client: u.client, ...clientLabel(u.client), work: 0, requests: 0, running: 0, deployments: [] }));
-    g.work += sel ? work(u.load) : u.load_s;
+    g.work += did;
     g.requests += u.requests;
     g.running += u.running;
     g.deployments.push(u.deployment);
   }
-  const list = [...by.values()].filter((g) => !sel || g.work > 0);
+  const list = [...by.values()];
   const outside = sel ? work(data.outside) : data.outside_s;
   if (outside >= 0.5) list.push({ client: "", name: "Outside Vesta", via: "", work: outside, requests: 0, running: 0, deployments: [] });
   list.sort((a, b) => b.work - a.work || b.requests - a.requests);
@@ -83,7 +85,7 @@ export function headline(data, now) {
     out.push(`At work ${Math.max(1, Math.round((data.load_s / data.sampled_s) * 100))}% of the time: ${spanText(data.load_s)} of ${spanText(data.sampled_s)}.`);
     const list = users(data);
     const top = list.find((u) => u.client);
-    const who = top && top.work > 0 ? [top.work, `${top.name}${top.via ? ` on ${top.via}` : ""} asked for ${top.share > 0.995 ? "nearly all" : shareText(top.share)} of that.`] : null;
+    const who = top && top.work > 0 ? [top.work, `${top.name}${top.via ? ` via ${top.via}` : ""} asked for ${top.share > 0.995 ? "nearly all" : shareText(top.share)} of that.`] : null;
     const other = list.find((u) => !u.client);
     const outside = other && other.share >= 0.1 ? [other.work, `${other.share > 0.995 ? "Nearly all" : shareText(other.share)} of that came from outside Vesta.`] : null;
     out.push(...[who, outside].filter(Boolean).sort((a, b) => b[0] - a[0]).map(([, text]) => text));

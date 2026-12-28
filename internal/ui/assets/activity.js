@@ -345,7 +345,7 @@ export function createActivity(root, { onDrill, toTable }) {
 
   const clientName = (client) => {
     const { name, via } = clientLabel(client);
-    return via ? `${name} on ${via}` : name;
+    return via ? `${name} via ${via}` : name;
   };
 
   function paintBar() {
@@ -587,7 +587,7 @@ export function createActivity(root, { onDrill, toTable }) {
     const rows = shown.map((u) => {
       const alias = aliasOn(h);
       const models = [...new Set(u.deployments.map(alias))];
-      const body = `<span class="au-name">${u.client ? esc(u.name) : `${OUTSIDE}${esc(u.name)}`}${u.via ? ` <span class="fsub">on ${esc(u.via)}</span>` : ""}${u.running ? `<span class="au-now">${u.running} running now</span>` : ""}</span>` +
+      const body = `<span class="au-name">${u.client ? esc(u.name) : `${OUTSIDE}${esc(u.name)}`}${u.via ? ` <span class="fsub">via ${esc(u.via)}</span>` : ""}${u.running ? `<span class="au-now">${u.running} running now</span>` : ""}</span>` +
         `<span class="au-bar" aria-hidden="true"><span style="width:${Math.max(u.share * 100, 0.6)}%"></span></span>` +
         `<b class="au-share num">${shareText(u.share)}</b>` +
         `<span class="au-more num">${esc([`${spanText(u.work)} of work`, u.requests ? `${num(u.requests)} request${u.requests === 1 ? "" : "s"}` : "", u.client ? models.join(", ") : "no Vesta request was running"].filter(Boolean).join(" · "))}</span>`;

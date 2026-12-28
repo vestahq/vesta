@@ -37,7 +37,7 @@ test("users adds a Client's models up, ranks what no request explains among them
 
 test("users of a picked range counts its bars only, and does not claim to know its requests", () => {
   const list = users(reply(), { from: T0, to: T0 + 900 });
-  assert.deepEqual(list.map((u) => [u.name, u.work, u.requests]), [["omp", 540, null], ["exam", 180, null]]);
+  assert.deepEqual(list.map((u) => [u.name, u.work, u.requests, u.deployments]), [["omp", 540, null, ["m-big"]], ["exam", 180, null, ["m-big"]]], "omp's m-small did nothing then");
   const young = users(reply({ sampled: [60, 0, 0, 0] }), { from: T0, to: T0 + 900 });
   assert.equal(young[0].work, 36, "a bar still filling up counts the time it has samples for");
   assert.deepEqual(users(reply(), { from: T0 + 2700, to: T0 + 3600 }).map((u) => u.name), ["Outside Vesta"]);
