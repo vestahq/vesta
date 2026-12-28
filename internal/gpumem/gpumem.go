@@ -120,12 +120,13 @@ func (m Memory) View() View {
 	return View{Kind: KindUnified, Label: LabelUnified, Limit: m.Limit, RAM: m.RAM}
 }
 
-// Unified reports whether h has an Apple Silicon card among cards (the Catalog's): one that says unifiedMemory on the
-// metal backend. NVIDIA's GB10 shares memory too, but the rule above is macOS's.
+// Unified reports whether h has an Apple Silicon card among cards (the Catalog's): one of vendor apple or on the metal
+// backend, whose memory is always the RAM whether its file says unifiedMemory or not (the Registry's Apple cards do
+// not). NVIDIA's GB10 shares memory too, but the rule above is macOS's.
 func Unified(h config.Host, cards map[string]cookbook.Card) bool {
 	for _, id := range h.Cards {
 		c, ok := cards[id]
-		if ok && c.Match.UnifiedMemory && (c.Backend == "metal" || c.Vendor == "apple") {
+		if ok && (c.Backend == "metal" || c.Vendor == "apple") {
 			return true
 		}
 	}

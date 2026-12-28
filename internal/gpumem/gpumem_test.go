@@ -42,13 +42,16 @@ func TestLimitOrder(t *testing.T) {
 	}
 }
 
+// Every Apple card is unified, also the Registry's, whose files do not say unifiedMemory (apple-m4-24gb): a Mac
+// read as a 24 GiB card kept no reserve for macOS and swapped.
 func TestUnifiedNeedsAnAppleCard(t *testing.T) {
 	cards := map[string]cookbook.Card{
-		"mac":  {Vendor: "apple", Backend: "metal", Match: cookbook.CardMatch{UnifiedMemory: true}},
-		"gb10": {Vendor: "nvidia", Backend: "cuda", Match: cookbook.CardMatch{UnifiedMemory: true}},
-		"rtx":  {Vendor: "nvidia", Backend: "cuda"},
+		"mac":      {Vendor: "apple", Backend: "metal", Match: cookbook.CardMatch{UnifiedMemory: true}},
+		"registry": {Vendor: "apple", Backend: "metal", VRAMGB: 24},
+		"gb10":     {Vendor: "nvidia", Backend: "cuda", Match: cookbook.CardMatch{UnifiedMemory: true}},
+		"rtx":      {Vendor: "nvidia", Backend: "cuda"},
 	}
-	for id, want := range map[string]bool{"mac": true, "gb10": false, "rtx": false, "none": false} {
+	for id, want := range map[string]bool{"mac": true, "registry": true, "gb10": false, "rtx": false, "none": false} {
 		if got := Unified(config.Host{Cards: []string{id}}, cards); got != want {
 			t.Errorf("Unified(%s) = %v, want %v", id, got, want)
 		}

@@ -30,7 +30,7 @@ func TestLoadMergedFromSeveralRegistries(t *testing.T) {
 		"models.json": `{"models": {"m": {"name": "Theirs", "vision": true}}}`})
 	regs := config.Registries{{Name: "mine", Path: mine, Role: config.RoleOwn}, {Name: "sybil", Path: sybil}}
 
-	_, merged, err := loadMergedFrom(cook, regs)
+	_, merged, err := loadMergedFrom(cook, regs, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestLoadMergedFromSeveralRegistries(t *testing.T) {
 		t.Fatalf("model m = %v: the first Registry's name must win and the second's vision stay", m)
 	}
 
-	_, flipped, err := loadMergedFrom(cook, config.Registries{regs[1], regs[0]})
+	_, flipped, err := loadMergedFrom(cook, config.Registries{regs[1], regs[0]}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestLoadMergedFromSeveralRegistries(t *testing.T) {
 // A Registry that does not load is named, when there are several to tell apart.
 func TestLoadMergedFromNamesTheRegistryThatFails(t *testing.T) {
 	bad := registryWith(t, map[string]string{"launches/bad.json": `{not json`})
-	_, _, err := loadMergedFrom(emptyCookbook(t), config.Registries{{Name: "fine", Path: emptyCookbook(t)}, {Name: "broken", Path: bad}})
+	_, _, err := loadMergedFrom(emptyCookbook(t), config.Registries{{Name: "fine", Path: emptyCookbook(t)}, {Name: "broken", Path: bad}}, nil)
 	if err == nil || !strings.Contains(err.Error(), "registry broken:") {
 		t.Fatalf("error = %v, want one naming the registry broken", err)
 	}

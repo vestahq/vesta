@@ -107,6 +107,30 @@ func TestMachineDockerWithoutToolkit(t *testing.T) {
 	}
 }
 
+// Docker without the NVIDIA runtime blocks nothing where no NVIDIA card is: a Mac (docker in Colima, no host.json yet,
+// as vesta init asks) or an AMD machine.
+func TestMachineDockerWithoutNVIDIACard(t *testing.T) {
+	mac := machineEnv()
+	mac.NvidiaGPUs = func(context.Context) ([]GPU, error) { return nil, errors.New("nvidia-smi: not found") }
+	mac.DockerGPU = func(context.Context) (DockerGPU, error) { return DockerGPU{Runtimes: []string{"runc"}}, nil }
+	mac.Sysctl = func(_ context.Context, key string) (string, error) {
+		return map[string]string{"machdep.cpu.brand_string": "Apple M6", "hw.memsize": "25769803776"}[key], nil
+	}
+	for name, h := range map[string]config.Host{"no host.json": {Executor: config.ExecutorLocal}, "apple card": hostWith(t, "apple-m6-24gb")} {
+		for _, f := range Machine(context.Background(), h, nil, mac) {
+			if f.Level == Error || strings.HasPrefix(f.Check, "docker") {
+				t.Errorf("Mac, %s: %v; want no docker finding and no error", name, f)
+			}
+		}
+	}
+	amd := mac
+	amd.Sysctl = nil
+	amd.AMDGPUs = func() []string { return []string{"1002:744c"} }
+	if got := find(Machine(context.Background(), config.Host{}, nil, amd), "docker"); len(got) != 0 {
+		t.Errorf("AMD, no host.json: %+v; want no docker finding", got)
+	}
+}
+
 // A toolkit nobody needs (only Nix recipes, no container) is a warning; docker that does not answer is reported by the
 // docker finding of Run, not twice.
 func TestMachineDockerRuntimeFollowsTheRecipes(t *testing.T) {

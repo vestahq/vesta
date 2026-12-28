@@ -35,7 +35,8 @@ type Candidate struct {
 	Proofs []cookbook.Proof `json:"-"`
 	// Memory is the card memory the recipe may use: the card's, or a unified Host's GPU limit.
 	Memory uint64 `json:"-"`
-	// Need is the card memory the recipe takes: the weights' size plus 10 % when nothing better is known.
+	// Need is the card memory the recipe takes: the weights' size and its KV cache plus 10 % when nothing better is
+	// known.
 	Need uint64 `json:"need,omitempty"`
 	// Download is what still has to be fetched: the weights not in the store; 0 for an installed recipe.
 	Download uint64 `json:"download,omitempty"`
@@ -44,6 +45,23 @@ type Candidate struct {
 	Manual      string `json:"manual,omitempty"`
 	// Short is "" when the Host has the RAM and the card the launch needs, else why not (fit's Verdict.Room and Card).
 	Short string `json:"short,omitempty"`
+	// Own is true for a recipe of the Cookbook, which may be picked without a proof when no proven recipe qualifies.
+	Own bool `json:"own,omitempty"`
+	// ProvenOn is the smaller Mac of the same chip whose proofs a recipe carries (cookbook.Recipe.Kin); "" when they are
+	// its own card's.
+	ProvenOn string `json:"proven_on,omitempty"`
+}
+
+// Evidence is what a pick's speed is: "32 tok/s proven on this card", or on the smaller Mac it was proven on, or that
+// nothing proves it.
+func (p Pick) Evidence() string {
+	switch {
+	case p.Unproven:
+		return "no proof on this card yet; the Cookbook's own recipe"
+	case p.ProvenOn != "":
+		return fmt.Sprintf("%.0f tok/s proven on %s, the same chip with less memory", p.TPS, p.ProvenOn)
+	}
+	return fmt.Sprintf("%.0f tok/s proven on this card", p.TPS)
 }
 
 // Input is the snapshot Select reads.
@@ -90,6 +108,9 @@ type Pick struct {
 	Installed bool `json:"installed"`
 	// Pinned is true when the Cookbook's starter.json named the model.
 	Pinned bool `json:"pinned,omitempty"`
+	// Unproven is true for a recipe of the Cookbook with no proof, picked because no proven recipe qualifies (the
+	// Apple starter vesta init writes on a Mac).
+	Unproven bool `json:"unproven,omitempty"`
 }
 
 // Result is what Select found. With no Picks, Why says why and Closest the nearest recipe that failed.
@@ -100,7 +121,8 @@ type Result struct {
 	Closest  *Rejected  `json:"closest,omitempty"`
 }
 
-// Select applies the policy to in. One recipe per model is kept: the first in order.
+// Select applies the policy to in. One recipe per model is kept: the first in order. When no recipe qualifies, the
+// Cookbook's own recipes that have no proof at all, and pass every other gate, are picked instead, marked Unproven.
 func Select(in Input, o Options) Result {
 	budget := o.MaxDownload
 	if budget == 0 {
@@ -109,12 +131,21 @@ func Select(in Input, o Options) Result {
 	var picks []Pick
 	var rejected []Rejected
 	for _, c := range in.Candidates {
-		tps, stage, why := judge(c, in.DiskFree, budget)
+		tps, stage, why := judge(c, in.DiskFree, budget, false)
 		if stage != StagePassed {
 			rejected = append(rejected, Rejected{Candidate: c, Stage: stage, Reason: why})
 			continue
 		}
 		picks = append(picks, Pick{Candidate: c, TPS: tps, Installed: c.Download == 0, Pinned: slices.Contains(in.Override, c.Model)})
+	}
+	if len(picks) == 0 {
+		for _, r := range rejected {
+			if r.Own && r.Stage == StageProof && !slices.ContainsFunc(r.Proofs, func(p cookbook.Proof) bool { return !p.Withdrawn }) {
+				if _, stage, _ := judge(r.Candidate, in.DiskFree, budget, true); stage == StagePassed {
+					picks = append(picks, Pick{Candidate: r.Candidate, Installed: r.Download == 0, Pinned: slices.Contains(in.Override, r.Model), Unproven: true})
+				}
+			}
+		}
 	}
 	slices.SortFunc(picks, func(a, b Pick) int {
 		return cmp.Or(
@@ -152,25 +183,27 @@ func overrideRank(override []string, model string) int {
 }
 
 // judge runs c through the gates. It returns the best qualifying speed when c passes, else the gate it failed and why.
-func judge(c Candidate, diskFree, budget uint64) (float64, Stage, string) {
+// unproven lets c past the proof gate. A size that is unknown fails the fit gate only once the proof gate is passed, so
+// it never hides why a recipe would not qualify anyway.
+func judge(c Candidate, diskFree, budget uint64, unproven bool) (float64, Stage, string) {
 	if !c.Installable {
 		return 0, StageInstall, cmp.Or(c.Manual, "this Host cannot install it") + ": install it yourself"
 	}
 	if c.Short != "" {
 		return 0, StageFit, c.Short
 	}
-	if c.Need == 0 {
-		return 0, StageFit, "its size is unknown, so it is not known to fit"
-	}
-	if c.Memory > 0 && c.Need > c.Memory*(100-ReservePercent)/100 {
-		return 0, StageFit, fmt.Sprintf("needs about %s of the card's %s; %d %% stays free", units.Bytes(c.Need), units.Bytes(c.Memory), ReservePercent)
+	if c.Need > 0 && c.Memory > 0 && c.Need > c.Memory*(100-ReservePercent)/100 {
+		return 0, StageFit, fmt.Sprintf("needs about %s of the card's %s (weights and KV cache); %d %% stays free", units.Bytes(c.Need), units.Bytes(c.Memory), ReservePercent)
 	}
 	if diskFree > 0 && c.Download > 0 && c.Download+DiskMargin > diskFree {
 		return 0, StageFit, fmt.Sprintf("needs %s of disk (download and %s to spare); %s is free", units.Bytes(c.Download+DiskMargin), units.Bytes(DiskMargin), units.Bytes(diskFree))
 	}
 	tps, why := proof(c.Proofs)
-	if why != "" {
+	if why != "" && !unproven {
 		return 0, StageProof, why
+	}
+	if c.Need == 0 {
+		return 0, StageFit, "the size of its weights could not be read from Hugging Face, so it is not known to fit: check the network (and HF_TOKEN for a gated repo), then run it again"
 	}
 	if c.Download > budget {
 		return 0, StageDownload, fmt.Sprintf("downloads %s, over the %s budget", units.Bytes(c.Download), units.Bytes(budget))

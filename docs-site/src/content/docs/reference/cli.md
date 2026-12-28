@@ -149,7 +149,10 @@ vesta fit MODEL
 
 Whether MODEL fits this Host: one line with `fits:` (`yes`, `no` or `unknown`), VRAM, RAM and disk
 needs and the card, then the source (`measured`, `registry` or `estimate`, in that order of trust) with its detail; a
-`registry` source says which of `host.json`'s Registries proved it. `--json` prints `{recipe, card, fits, vram, ram,
+`registry` source says which of `host.json`'s Registries proved it. An `estimate` counts the weights and, for a GGUF
+model, the KV cache of the context the launch gives (`-c`), with its cache types (`-ctk`, `-ctv`). On a Mac, an
+estimate over the GPU memory limit, or one that leaves less than `gpu.reserve` of the RAM, is `no` and a start is refused,
+since macOS would swap; a proof run on this very card outweighs the limit. `--json` prints `{recipe, card, fits, vram, ram,
 disk, source, registry, detail, others}` with sizes in bytes (0 is unknown; `registry` only with that source). It applies the
 same checks as every start and exits 0 whatever it answers. While no card can be used (`gpu-unusable`) the answer is `no`
 and the detail starts with why. The detail ends with the largest processes outside Vesta that hold card memory now
@@ -393,8 +396,13 @@ Lists the recipes to try first on this Host. It reads host.json, the Cookbook an
 A recipe qualifies when this Host can install it (a container image with Docker, an archive, a Nix package with Nix; a
 pip or shell install is not), it fits its card with 15 % of the memory kept free and 5 GiB of disk beyond the download,
 a proof for this card passed the `chat` and `tools` gates at 20 tok/s or more, and it downloads at most `--max-download`.
-They are ordered by Artificial Analysis index, then size, one recipe per model. The Cookbook's `vesta/starter.json`, a
-list of model names, puts those models first.
+What it takes of the card is its weights and the KV cache of its context, plus 10 %; the KV cache is read from the header
+of a GGUF model (from Hugging Face before it is downloaded). A recipe whose size cannot be read is listed with that
+reason, after the reasons that would rule it out anyway. On a Mac, a recipe proven on the same chip with less memory
+counts as proven, and its speed says on which card. They are ordered by Artificial Analysis index, then size, one recipe
+per model. The Cookbook's `vesta/starter.json`, a list of model names, puts those models first. When nothing qualifies,
+a recipe of the Cookbook with no proof at all that passes the other gates is listed as `unproven` (the Apple starter
+`vesta init` writes on a Mac).
 
 | Flag | Meaning |
 | --- | --- |
@@ -682,8 +690,12 @@ Does what [Set up a Host by hand](/docs/start/set-up-a-host-by-hand/) does, for 
 8. runs `vesta doctor`, prints the pairing URL and QR code for the web UI, and ends with `next: vesta try`.
 
 It asks about the card it found, where the Cookbook lives and, only when Tailscale is here, whether to listen on the
-tailnet address as well; each question has a default (Enter takes it). `--yes` asks nothing. A card the Registry has
-no entry for is offered its nearest smaller one, and Vesta then estimates. It never listens on `0.0.0.0`.
+tailnet address as well; each question has a default (Enter takes it). `--yes` asks nothing. An NVIDIA card the
+Registry has no entry for is offered its nearest smaller one, and Vesta then estimates. A Mac is its own card, its chip
+and memory read from `sysctl` (`apple-m6-24gb`), even when the Registry has no card file for it: it takes the recipes of
+its chip with less memory, and its Cookbook gets the Apple starter (LFM3 1.7B at a 32K context), which `vesta try`
+picks when no proven recipe fits. Docker without the NVIDIA runtime stops nothing on a Mac. It never listens on
+`0.0.0.0`.
 
 Running it again repairs what is missing and changes nothing else: an existing `host.json` keeps everything it says (a
 member you did not give a flag for is not touched), a change is made after copying the file to `host.json.bak`, and a

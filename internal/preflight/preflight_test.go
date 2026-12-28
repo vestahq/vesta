@@ -342,6 +342,37 @@ func TestDriverCheck(t *testing.T) {
 	}
 }
 
+// A Mac, or a Host whose cards are none of NVIDIA's, has no NVIDIA driver to check: a Mac with no nvidia-smi was told to
+// install one.
+func TestDriverCheckOnlyForNVIDIA(t *testing.T) {
+	env := okEnv()
+	env.LookPath = func(file string) (string, error) {
+		if file == "nvidia-smi" {
+			return "", errors.New("not found")
+		}
+		return "/usr/bin/" + file, nil
+	}
+	env.NvidiaSMI = func(context.Context) (string, error) { return "", errors.New("not found") }
+	if got := find(Run(context.Background(), host(t), catalog("registry"), env), "nvidia driver"); len(got) != 1 {
+		t.Fatalf("a card of unknown vendor: %+v; want the driver checked", got)
+	}
+	mac := okEnv()
+	mac.LookPath, mac.NvidiaSMI = env.LookPath, env.NvidiaSMI
+	mac.Sysctl = func(_ context.Context, key string) (string, error) {
+		return map[string]string{"machdep.cpu.brand_string": "Apple M6", "hw.memsize": "25769803776"}[key], nil
+	}
+	h := host(t)
+	h.Cards = []string{"apple-m6-24gb"}
+	if got := find(Run(context.Background(), h, catalog("registry"), mac), "nvidia driver"); len(got) != 0 {
+		t.Errorf("a Mac: %+v; want no nvidia driver finding", got)
+	}
+	cat := catalog("registry")
+	cat.Cards["rtx"] = cookbook.Card{ID: "rtx", Vendor: "amd"}
+	if got := find(Run(context.Background(), host(t), cat, env), "nvidia driver"); len(got) != 0 {
+		t.Errorf("an AMD card: %+v; want no nvidia driver finding", got)
+	}
+}
+
 // A yield job with KeepAlive is a warning that names it and the fix; a job launchctl cannot read is one too; jobs without
 // it are one ok; a Host that is not a Mac (no KeepAlive reader) or lists none has no finding.
 func TestYieldJobsWarnWhenLaunchdRestartsThem(t *testing.T) {

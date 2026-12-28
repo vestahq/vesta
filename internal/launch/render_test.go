@@ -148,6 +148,30 @@ func TestRenderHostArchiveLaunch(t *testing.T) {
 	}
 }
 
+// The Registry's Metal launches name their binary relative to where the archive unpacks ("llama-b11182/llama-server",
+// no ${engine}): it is found there, not in the run directory, while the weights' paths stay relative to the run
+// directory the engine starts in. Joined to the run directory, it failed with exit 127.
+func TestRenderHostArchiveLaunchRelativeCommand(t *testing.T) {
+	h := setup(t)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	sha := strings.Repeat("cd", 32)
+	l := cookbook.Launch{ID: "llama.cpp-metal-q", Kind: "host", Port: 8080,
+		Install: "archive:https://example.com/llama-b11182-bin-macos-arm64.tar.gz#sha256=" + sha, Archive: &cookbook.ArchiveInstall{},
+		Command: []string{"llama-b11182/llama-server", "-m", "models/q/q.gguf", "--port", "8080"}}
+	c := &cookbook.Catalog{Launches: map[string]cookbook.Launch{l.ID: l}}
+	spec, _, err := Render(h, c, cookbook.Recipe{ID: "apple-m6-24gb/q.llama.cpp.32k", Engine: l.ID + "@0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{mark.EngineDir(l.ID, sha) + "/llama-b11182/llama-server", "-m", "models/q/q.gguf", "--port", "8080"}
+	if !slices.Equal(spec.Argv, want) {
+		t.Fatalf("Argv = %v, want %v", spec.Argv, want)
+	}
+	if spec.Dir != mark.RunDir(l.ID) {
+		t.Fatalf("Dir = %s, want the run directory %s", spec.Dir, mark.RunDir(l.ID))
+	}
+}
+
 // A Python launch's ${engine} is the environment vesta install built from its lock, in command and in env; its ready
 // probe goes with the Spec.
 func TestRenderHostPythonLaunch(t *testing.T) {

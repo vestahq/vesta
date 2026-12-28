@@ -23,7 +23,8 @@ import (
 // Render turns a recipe into a runnable Spec and the base URL its engine answers at, with no trailing slash.
 //
 //	host launch:      Dir = StateDir()/run/<launch id>, with a symlink per weights entry at <Dir>/<w.At> -> weights.Dir;
-//	                  Argv = Command (a relative Command[0] is joined to Dir); Env = launch Env; url = http://127.0.0.1:<Port>;
+//	                  Argv = Command (a relative Command[0] is joined to Dir, an archive launch's to the directory its
+//	                  archive is unpacked in); Env = launch Env; url = http://127.0.0.1:<Port>;
 //	                  for "file://" installs the file's sha256 must equal the #sha256 fragment, else an error that says the
 //	                  engine binary changed since the launch was pinned.
 //	container launch: Container = "vesta-" + recipe.Short() with every char outside [a-z0-9_.-] replaced by "-";
@@ -105,9 +106,14 @@ func renderHost(h config.Host, l cookbook.Launch, r cookbook.Recipe) (executor.S
 	for i, a := range argv {
 		argv[i] = expand(a)
 	}
-	// A bare Command[0] is resolved under Dir, not PATH, by design.
+	// A bare Command[0] is resolved under Dir, not PATH, by design; an archive launch's under the directory its archive
+	// is unpacked in, as the Registry's Metal launches name it ("llama-b11182/llama-server").
 	if !filepath.IsAbs(argv[0]) {
-		argv[0] = filepath.Join(dir, argv[0])
+		base := dir
+		if l.Archive != nil {
+			base = engineDir
+		}
+		argv[0] = filepath.Join(base, argv[0])
 	}
 	env := make(map[string]string, len(l.Env))
 	for k, v := range l.Env {

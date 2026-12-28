@@ -389,3 +389,95 @@ func TestServicePlans(t *testing.T) {
 		t.Error("a path with a space went into the unit")
 	}
 }
+
+// macFixture is initFixture on a Mac mini with an Apple M6 and 24 GB, docker (Colima) on PATH without an NVIDIA
+// runtime, and a Registry whose only M6 card is the 16 GB one.
+func macFixture(t *testing.T) *initFixture {
+	t.Helper()
+	f := newInitFixture(t, "")
+	f.env.goos, f.env.goarch = "darwin", "arm64"
+	f.env.pre.NvidiaGPUs = func(context.Context) ([]preflight.GPU, error) { return nil, errors.New("nvidia-smi: not found") }
+	f.env.pre.AMDGPUs = nil
+	f.env.pre.Sysctl = func(_ context.Context, key string) (string, error) {
+		return map[string]string{"machdep.cpu.brand_string": "Apple M6", "hw.memsize": "25769803776"}[key], nil
+	}
+	f.env.pre.DockerInfo = func(context.Context) error { return nil }
+	f.env.pre.DockerGPU = func(context.Context) (preflight.DockerGPU, error) {
+		return preflight.DockerGPU{Runtimes: []string{"io.containerd.runc.v2", "runc"}}, nil
+	}
+	spec := service.Spec{GOOS: "darwin", UID: 501, Home: f.home, Exe: filepath.Join(f.home, ".local", "bin", "vesta")}
+	f.env.service = func() (service.Spec, error) { return spec, nil }
+	f.env.run = func(_ context.Context, name string, args ...string) (string, error) {
+		f.commands = append(f.commands, name+" "+strings.Join(args, " "))
+		if name == "launchctl" && len(args) > 0 && args[0] == "bootstrap" {
+			f.pinged = true
+		}
+		return "", nil
+	}
+	f.env.getRegistry = func(_ context.Context, dir string, _ bool) error {
+		f.registry++
+		for id, body := range map[string]string{
+			"apple-m6-16gb": `{"id":"apple-m6-16gb","name":"Apple M6","vendor":"apple","backend":"metal","vram_gb":16,"match":{"names":["applem6"]}}`,
+			"apple-m4-24gb": `{"id":"apple-m4-24gb","name":"Apple M4","vendor":"apple","backend":"metal","vram_gb":24,"match":{"names":["applem4"]}}`,
+		} {
+			p := filepath.Join(dir, "registry", "cards", "apple", id+".json")
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				return err
+			}
+			if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return f
+}
+
+// On a Mac with docker but no NVIDIA runtime, init does not stop; it writes the Mac's own card (an M6 with 24 GB, which
+// no card file names), not the nearest one the Registry has (apple-m4-24gb), and gives its Cookbook the Apple starter.
+// A second run with the starter's recipe gone puts it back, in a commit of its own.
+func TestInitOnAMac(t *testing.T) {
+	f := macFixture(t)
+	out, err := f.run(t, initOpts{yes: true})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(out, "NVIDIA container toolkit") {
+		t.Errorf("init asked a Mac for the NVIDIA toolkit:\n%s", out)
+	}
+	h, err := config.Load(config.DefaultPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(h.Cards, []string{"apple-m6-24gb"}) || h.ExecutorKind("darwin") != config.ExecutorLocal {
+		t.Fatalf("host.json = %+v; want the apple-m6-24gb card", h)
+	}
+	starter := filepath.Join(h.Cookbook, "recipes/apple/apple-m6-24gb/lfm3-1.7b.llama.cpp.32k.json")
+	if _, err := os.Stat(starter); err != nil {
+		t.Fatalf("no Apple starter: %v", err)
+	}
+	if _, err := loadCatalogFrom(h.Cookbook, h.Registry, h.Cards); err != nil {
+		t.Fatalf("the Cookbook does not pass its check: %v", err)
+	}
+
+	if err := os.Remove(starter); err != nil {
+		t.Fatal(err)
+	}
+	gitOut(t, h.Cookbook, "commit", "-qam", "drop the starter")
+	out, err = f.run(t, initOpts{yes: true})
+	if err != nil {
+		t.Fatalf("second run: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "add the Apple starter for apple-m6-24gb") {
+		t.Errorf("second run:\n%s", out)
+	}
+	if _, err := os.Stat(starter); err != nil {
+		t.Fatalf("the starter was not put back: %v", err)
+	}
+	if got := gitOut(t, h.Cookbook, "log", "-1", "--format=%s"); got != "Add the Apple starter for apple-m6-24gb" {
+		t.Errorf("last commit %q", got)
+	}
+	if st := gitOut(t, h.Cookbook, "status", "--porcelain"); st != "" {
+		t.Errorf("the Cookbook is left dirty:\n%s", st)
+	}
+}

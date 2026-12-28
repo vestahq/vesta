@@ -62,9 +62,9 @@ const DefaultListen = "127.0.0.1:7700"
 func Machine(ctx context.Context, h config.Host, cat *cookbook.Catalog, env Env) []Finding {
 	out := evaluation(h, cat)
 	out = append(out, pathDirs(h, env)...)
-	gpus, found := gpuChecks(ctx, h, cat, env)
+	gpus, nvidia := gpuChecks(ctx, h, cat, env)
 	out = append(out, gpus...)
-	out = append(out, dockerRuntime(ctx, h, cat, env, found)...)
+	out = append(out, dockerRuntime(ctx, h, cat, env, nvidia)...)
 	out = append(out, userSession(ctx, h, env)...)
 	out = append(out, port(h, env)...)
 	out = append(out, executorRecipes(h, cat)...)
@@ -135,11 +135,11 @@ func hostCards(h config.Host, cat *cookbook.Catalog) []cookbook.Card {
 	return cards
 }
 
-// gpuChecks says whether this machine has a GPU Vesta can run on and whether it is the card host.json names. found is
-// true when an NVIDIA or AMD card was seen, or on a Mac (appleCard checks that one).
-func gpuChecks(ctx context.Context, h config.Host, cat *cookbook.Catalog, env Env) (out []Finding, found bool) {
+// gpuChecks says whether this machine has a GPU Vesta can run on and whether it is the card host.json names. nvidia is
+// true when an NVIDIA card was seen; never on a Mac, whose card appleCard checks.
+func gpuChecks(ctx context.Context, h config.Host, cat *cookbook.Catalog, env Env) (out []Finding, nvidia bool) {
 	if env.Sysctl != nil {
-		return nil, true
+		return nil, false
 	}
 	if env.NvidiaGPUs == nil && env.AMDGPUs == nil {
 		return nil, false
@@ -162,12 +162,13 @@ func gpuChecks(ctx context.Context, h config.Host, cat *cookbook.Catalog, env En
 	default:
 		out = append(out, Finding{Level: OK, Check: "gpu", Message: fmt.Sprintf("%s found; Vesta does not support AMD yet (Berth runs RDNA3 and RDNA4 cards and the Phoenix APU only, and tells at start if this one is not)", plural(len(amd), "AMD GPU"))})
 	}
+	nvidia = len(nv) > 0
 	if kind == config.ExecutorBerth && env.BerthLog != nil && env.DialSocket != nil && env.DialSocket(berth.SocketPath(h.Berth)) != nil {
 		if f, ok := berthInventory(env.BerthLog(ctx)); ok {
 			out = append(out, f)
 		}
 	}
-	return out, true
+	return out, nvidia
 }
 
 func plural(n int, noun string) string {
@@ -313,9 +314,10 @@ func firstLine(s string) string {
 // dockerRuntime checks that docker can give a container the NVIDIA card: the toolkit's runtime (or a CDI device) is
 // registered, and with --deep a container run with --gpus all sees it. An error when containers are what the Host's
 // recipes use, a warning otherwise. Nothing when docker does not answer (the docker finding says so) or no NVIDIA card is
-// expected.
-func dockerRuntime(ctx context.Context, h config.Host, cat *cookbook.Catalog, env Env, gpuFound bool) []Finding {
-	if env.DockerGPU == nil {
+// expected: on a Mac (its docker runs in a VM no GPU reaches), or on a machine with no NVIDIA card and a host.json that
+// names none.
+func dockerRuntime(ctx context.Context, h config.Host, cat *cookbook.Catalog, env Env, nvidiaFound bool) []Finding {
+	if env.DockerGPU == nil || env.Sysctl != nil {
 		return nil
 	}
 	nvidia := false
@@ -323,7 +325,7 @@ func dockerRuntime(ctx context.Context, h config.Host, cat *cookbook.Catalog, en
 		nvidia = nvidia || c.Vendor == "nvidia"
 	}
 	if cat == nil || len(h.Cards) == 0 {
-		nvidia = gpuFound // no host.json: any machine with a card is on its way to one with NVIDIA's
+		nvidia = nvidiaFound // no host.json: a machine with an NVIDIA card is on its way to one that names it
 	}
 	if !nvidia {
 		return nil
