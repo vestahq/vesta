@@ -70,7 +70,7 @@ never stopped for a model, and no model can start until you unpin it. It is the 
 [Keep the card for a unit you are using](/docs/guides/run-models/#keep-the-card-for-a-unit-you-are-using).
 
 The other views have their own pages: Models and Drafts in [Run models](/docs/guides/run-models/#choose-a-model-the-models-view),
-the Host switcher in [Join a Fleet](/docs/guides/join-a-fleet/), the Pools view in [Pools](/docs/guides/pools/), the Roles view in
+the Host switcher in [Join a Fleet](/docs/guides/join-a-fleet/), the Pools view, which draws each Pool as a graph, tries requests on it and edits it, in [Pools](/docs/guides/pools/), the Roles view in
 [Plans and Roles](/docs/guides/plans-and-roles/) and the Exams view in [Exams](/docs/guides/exams/#run-an-exam-from-the-web-ui).
 
 
