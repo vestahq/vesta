@@ -20,6 +20,7 @@ import (
 	"github.com/vestahq/vesta/internal/cookbook"
 	"github.com/vestahq/vesta/internal/preflight"
 	"github.com/vestahq/vesta/internal/service"
+	"github.com/vestahq/vesta/internal/usersession"
 )
 
 // initFixture is a throwaway home with an init environment that has one NVIDIA card and records what it was asked to do.
@@ -239,6 +240,23 @@ func TestInitCPUWritesTheLocalExecutorAndCPUCard(t *testing.T) {
 	// vesta try then picks LFM3 1.7B, which the Registry leaves unrated, over the rated LFM2.5 2.6B.
 	if got, err := readStarter(h.Cookbook); err != nil || !slices.Equal(got, []string{"lfm3-1.7b"}) {
 		t.Errorf("the Cookbook's starter.json = %v, %v; want [lfm3-1.7b]", got, err)
+	}
+}
+
+// A machine with no systemd user session (a container, WSL) cannot get the service: a CPU Host, whose executor needs no
+// session, still stops before writing anything, and says how to go on without the service.
+func TestInitCPUWithoutAUserSessionStopsBeforeWriting(t *testing.T) {
+	f := newInitFixture(t, "")
+	f.env.pre.NvidiaGPUs = func(context.Context) ([]preflight.GPU, error) { return nil, nil }
+	f.env.pre.UserSession = func(context.Context) usersession.Problem {
+		return usersession.Problem{Reason: "systemctl is not on PATH", Fix: "run vesta on a systemd machine"}
+	}
+	out, err := f.run(t, initOpts{yes: true, cpu: true})
+	if err == nil || !strings.Contains(out, "written nothing") || !strings.Contains(out, "--no-service") {
+		t.Fatalf("err %v, output:\n%s", err, out)
+	}
+	if entries, _ := os.ReadDir(f.home); len(entries) != 0 || f.registry != 0 {
+		t.Errorf("init wrote %v and fetched %d times before stopping", entries, f.registry)
 	}
 }
 
