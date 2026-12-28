@@ -39,14 +39,17 @@ _Avoid_: recipes repo, config repo
 
 **Card**:
 A GPU model with its memory and how a program recognizes it (an RTX 5090 32 GB), not one physical board in one machine.
+Every Apple Silicon Mac is a Card by its chip and memory (`apple-m6-24gb`), whether a card file names it or not, and it
+takes the recipes of its chip with less memory (an M6 with 24 GB those of the M6 with 16 GB), Fit saying whether they fit.
 _Avoid_: GPU model, SKU
 
 **GPU memory**:
-What a Host calls the memory of its card when that memory is the RAM too (a Mac; a Card with `unifiedMemory` on the
+What a Host calls the memory of its card when that memory is the RAM too (a Mac; a Card of vendor `apple` or on the
 `metal` backend); every other Host says VRAM. On a Mac it is a policy, not a size: the **limit** macOS lets the GPU take
 (`gpu.memory_limit`, else `sysctl iogpu.wired_limit_mb`, else two thirds of the RAM up to 32 GB and three quarters
-above), and the rest of the RAM is not GPU-addressable. GPU memory and RAM are one pool, so Fit also sums a recipe's GPU
-and host-RAM needs against the RAM less the **reserve** (`gpu.reserve`). Storage and wire names stay `vram_*`.
+above), and the rest of the RAM is not GPU-addressable. A recipe's GPU memory is its weights and the KV cache of its
+context, which can be as large as the weights. GPU memory and RAM are one pool, so Fit also sums a recipe's GPU and
+host-RAM needs against the RAM less the **reserve** (`gpu.reserve`). Storage and wire names stay `vram_*`.
 _Avoid_: VRAM (for a Mac), shared memory
 
 **Engine profile**:

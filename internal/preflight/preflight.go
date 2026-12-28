@@ -163,7 +163,7 @@ func Run(ctx context.Context, h config.Host, cat *cookbook.Catalog, env Env) []F
 	if cat != nil {
 		out = append(out, cards(h, cat)...)
 	}
-	out = append(out, driver(ctx, h, env)...)
+	out = append(out, driver(ctx, h, cat, env)...)
 	out = append(out, appleCard(ctx, h, env)...)
 	out = append(out, registries(h)...)
 	out = append(out, lab(h, env))
@@ -222,9 +222,13 @@ func cards(h config.Host, cat *cookbook.Catalog) []Finding {
 // driver runs nvidia-smi once. A Host that cannot start NVML (the loaded kernel module and the libraries are two
 // versions, the driver is not loaded) is an error that names both versions: its Deployments would wait for a card
 // nothing can grant. No nvidia-smi on the PATH is a warning, as the Sampler and the card checks need it. No finding when
-// the Host has no cards or env cannot run it.
-func driver(ctx context.Context, h config.Host, env Env) []Finding {
-	if env.NvidiaSMI == nil || len(h.Cards) == 0 {
+// the Host has no cards, when it is a Mac, when the Catalog knows its cards and none is NVIDIA's, or when env cannot
+// run it.
+func driver(ctx context.Context, h config.Host, cat *cookbook.Catalog, env Env) []Finding {
+	if env.NvidiaSMI == nil || env.Sysctl != nil || len(h.Cards) == 0 {
+		return nil
+	}
+	if known := hostCards(h, cat); len(known) > 0 && !slices.ContainsFunc(known, func(c cookbook.Card) bool { return c.Vendor == "nvidia" || c.Vendor == "" }) {
 		return nil
 	}
 	if _, err := env.LookPath("nvidia-smi"); err != nil {
@@ -491,8 +495,7 @@ func appleCard(ctx context.Context, h config.Host, env Env) []Finding {
 	}
 	return []Finding{{Warn, "apple card", fmt.Sprintf("this Mac is %s (%s, %s of memory); host.json cards is %s",
 		id, strings.TrimSpace(brand), units.Bytes(bytes), strings.Join(h.Cards, ", ")),
-		fmt.Sprintf("put %q in cards, with a card file for it in the Cookbook (cards/apple/%s.json: vendor apple, backend metal, vram_gb %d, match.unifiedMemory true)",
-			id, id, bytes/units.GiB)}}
+		fmt.Sprintf("put %q in cards (Vesta knows every Mac by its chip and memory, with no card file), or run vesta init again", id)}}
 }
 
 // AppleCardID is the id of the card of a Mac with chip brand (machdep.cpu.brand_string) and memsize bytes of memory:

@@ -16,7 +16,7 @@ not know.
 | Key | Default | Range | What it sets |
 | --- | --- | --- | --- |
 | `name` | required | | the Host's name in the Fleet (`fleet` is taken) |
-| `cards` | required | | card ids (`cards/nvidia/*.json` in the Registry) |
+| `cards` | required | | card ids (`cards/nvidia/*.json` in the Registry); on a Mac, `apple-<chip>-<memory>gb` (`apple-m6-24gb`), which needs no card file |
 | `cookbook` | required | | path of the Cookbook clone |
 | `listen` | required | | addresses the endpoint listens on; to join a Fleet, add one the other Hosts can reach (see [Join a Fleet](/docs/guides/join-a-fleet/)) |
 | `registry` | `~/.local/share/vesta/registry` | a directory, or a list of `{name, path, role}` | the `registry/` subdirectory of the Registry clone, or the clones to merge, in order ([Several Registries](/docs/reference/settings/#several-registries)) |
@@ -35,7 +35,7 @@ not know.
 | `torrent.max_upload` | `"256K"` | bytes per second, optionally with `K` or `M` | aria2c's upload limit during a torrent download |
 | `serve_weights` | `false` | | let the Fleet's peers fetch this Host's verified weights (their `peers` source) |
 | `images.allow` | `ghcr.io/sybil-solutions`, `ghcr.io/0xsero`, `vllm/vllm-openai`, `lmsysorg/sglang`, `ghcr.io/ggml-org` | repository prefixes (an empty list allows none) | the container images a Registry recipe may start; another one is refused at `up`, the Models view and `vesta doctor` until its repository is listed or `up --allow-image` allows it once. The Cookbook's own recipes are trusted ([ADR 0016](/docs/adr/0016-registry-is-shared-cookbook-is-yours/)) |
-| `gpu.memory_limit` | the `iogpu.wired_limit_mb` sysctl when not 0, else two thirds of the RAM up to 32 GB and three quarters above | a size (`"48GiB"`, `"49152MiB"`) | on a Mac (a card with `match.unifiedMemory`, vendor `apple`), the GPU memory limit, for a Mac whose limit the sysctl and the rule get wrong; it is the total of the meter and of Fit |
+| `gpu.memory_limit` | the `iogpu.wired_limit_mb` sysctl when not 0, else two thirds of the RAM up to 32 GB and three quarters above | a size (`"48GiB"`, `"49152MiB"`) | on a Mac (a card of vendor `apple` or backend `metal`), the GPU memory limit, for a Mac whose limit the sysctl and the rule get wrong; it is the total of the meter and of Fit |
 | `gpu.reserve` | 4 GiB up to 24 GiB of RAM, 8 GiB above | a size | on a Mac, the RAM kept for macOS and your apps: a recipe's GPU memory and host RAM needs together must fit in the RAM less this, or Fit says no |
 | `pull_cookbook` | `false` | | run `git pull --ff-only` in the Cookbook about every minute, so a Draft saved on another Host arrives and the Catalog reloads. A Cookbook without an upstream is left alone; one that has diverged or cannot be reached is reported in `vesta metrics` (`cookbook_pull`) and the web UI, never merged. Git must work unattended under the service: an ssh key without a passphrase, or an https credential helper |
 | `yield` | none | service unit names, not `vesta.service`; on a Mac launchd labels, not `app.getvesta.vesta` | systemd user units (`"idol-demo.service"`), on a Mac launchd jobs (`"com.example.idol-demo"`), that a start with a contested card stops first |

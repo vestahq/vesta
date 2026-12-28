@@ -48,7 +48,7 @@ func (g *lastGood) save(dirs, heads []string) {
 // restore loads the Catalog of the commits recorded for cookbookDir and the Registries regs. Each recorded commit is
 // extracted from git into a temporary directory removed on return; a directory with none recorded is read in place.
 // It returns the short commits it used (one per directory, "" for a directory read in place).
-func (g *lastGood) restore(cookbookDir string, regs config.Registries) (*cookbook.Catalog, []string, error) {
+func (g *lastGood) restore(cookbookDir string, regs config.Registries, cards []string) (*cookbook.Catalog, []string, error) {
 	if g == nil || g.file == "" {
 		return nil, nil, errors.New("no last good Catalog is recorded")
 	}
@@ -82,7 +82,7 @@ func (g *lastGood) restore(cookbookDir string, regs config.Registries) (*cookboo
 	for i := range restored {
 		restored[i].Path = dirs[i+1]
 	}
-	cat, err := loadCatalogFrom(dirs[0], restored)
+	cat, err := loadCatalogFrom(dirs[0], restored, cards)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the last good commits no longer load: %w", err)
 	}
@@ -172,7 +172,7 @@ func startCatalog(h config.Host, good *lastGood) (cat *cookbook.Catalog, heads [
 		return cat, heads, nil
 	}
 	refusal = &cookbook.Refusal{Heads: shortHeads(heads), Names: names, Error: err.Error(), At: time.Now()}
-	prev, used, rerr := good.restore(h.Cookbook, h.Registry)
+	prev, used, rerr := good.restore(h.Cookbook, h.Registry, h.Cards)
 	if rerr == nil {
 		slog.Error("catalog refused at start; serving the last good Catalog", "heads", refusal.Heads, "good", used, "err", err)
 		refusal.Serving = "the last good Catalog (" + commitList(names, used) + ")"

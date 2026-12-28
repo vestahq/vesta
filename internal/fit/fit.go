@@ -66,7 +66,8 @@ func Fit(h config.Host, m Machine, cat *cookbook.Catalog, st *telemetry.Store, n
 	if v.mem.Unified {
 		a.Memory = v.mem.Label()
 	}
-	if why := v.unifiedShortfall(a.VRAM); why != "" {
+	need, measured := v.estimate()
+	if why := v.unifiedShortfall(max(a.VRAM, need), measured && a.Source == "measured"); why != "" {
 		a.Fits = "no"
 		a.Detail += "; " + why
 	}
@@ -164,13 +165,17 @@ func answer(h config.Host, cat *cookbook.Catalog, st *telemetry.Store, v Verdict
 		base.Detail = "no weights listed"
 		return base, nil
 	}
-	base.VRAM = v.disk * 11 / 10
+	base.VRAM, _ = v.estimate()
 	room, how, err := headroom(st, h, v.mem, card)
 	if err != nil {
 		return Answer{}, err
 	}
 	base.Fits = yesNo(fitsIn(base.VRAM, room, false))
-	base.Detail = "weights files only x 1.10 (no KV cache); " + how
+	if v.KV.Tokens > 0 {
+		base.Detail = fmt.Sprintf("weights files and a %s KV cache for %s tokens, x 1.10; %s", units.Bytes(v.KV.Bytes), tokensText(v.KV.Tokens), how)
+	} else {
+		base.Detail = "weights files only x 1.10 (no KV cache: Vesta sizes it from a GGUF model only); " + how
+	}
 	return base, nil
 }
 

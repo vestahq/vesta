@@ -60,12 +60,13 @@ func mergedCatalog() (h config.Host, cook, merged *cookbook.Catalog, err error) 
 // loadMerged loads the Host's Cookbook and Registries and merges them, without checking. It also returns the Cookbook
 // alone.
 func loadMerged(h config.Host) (cook, merged *cookbook.Catalog, err error) {
-	return loadMergedFrom(h.Cookbook, h.Registry)
+	return loadMergedFrom(h.Cookbook, h.Registry, h.Cards)
 }
 
 // loadMergedFrom is loadMerged for the Cookbook at cookbookDir and the Registries regs, which it merges in order: the
-// Cookbook first, then each Registry, whose recipes' Source is its name.
-func loadMergedFrom(cookbookDir string, regs config.Registries) (cook, merged *cookbook.Catalog, err error) {
+// Cookbook first, then each Registry, whose recipes' Source is its name. The merged Catalog knows the Host's cards
+// (cookbook.Catalog.AdoptHostCards): an Apple Silicon Mac of any chip, and the recipes of its chip with less memory.
+func loadMergedFrom(cookbookDir string, regs config.Registries, cards []string) (cook, merged *cookbook.Catalog, err error) {
 	cook, err = cookbook.Load(cookbookDir, config.CookbookSource)
 	if err != nil {
 		return nil, nil, err
@@ -79,7 +80,9 @@ func loadMergedFrom(cookbookDir string, regs config.Registries) (cook, merged *c
 			return nil, nil, err
 		}
 	}
-	return cook, cookbook.Merge(cook, loaded...), nil
+	merged = cookbook.Merge(cook, loaded...)
+	merged.AdoptHostCards(cards)
+	return cook, merged, nil
 }
 
 // catalogDirs are the directories the Catalog is read from, in the order they merge: the Cookbook, then each Registry.

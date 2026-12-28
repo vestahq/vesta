@@ -214,6 +214,9 @@ type Verdict struct {
 	// CardFreeKnown is false: a CPU card, no store, or a card whose memory cannot be read.
 	CardFree      uint64
 	CardFreeKnown bool
+	// KV is the KV cache the launch allocates for its context (KVCache), read from its weights on this Host; zero when
+	// they are not here or it cannot be counted.
+	KV KV
 
 	host  string
 	room  Room            // the Host's room as measured
@@ -375,6 +378,8 @@ func of(h config.Host, m Machine, room Room, mem gpumem.Memory, cat *cookbook.Ca
 	}
 	if !v.here {
 		v.disk = 0
+	} else {
+		v.KV, _ = localKV(h, l)
 	}
 	if v.Engine, err = engine(m, l); err != nil {
 		return Verdict{}, err
@@ -402,15 +407,15 @@ func of(h config.Host, m Machine, room Room, mem gpumem.Memory, cat *cookbook.Ca
 	}
 	if v.Room == "" {
 		// On a unified Host the GPU memory the recipe takes and its RAM are one pool, whether it ran here or not.
-		if need, _ := v.estimate(); need > 0 {
-			v.Room = v.unifiedShortfall(need)
+		if need, measured := v.estimate(); need > 0 {
+			v.Room = v.unifiedShortfall(need, measured)
 		}
 	}
 	return v, nil
 }
 
 // cardBlocked is why the card cannot host the recipe at its best estimate: the measured peak when the recipe ran on
-// this Host, else the weights' size x 1.10 when the weights are on this Host; "" when no estimate exists. The free
+// this Host, else the weights' and KV cache's size x 1.10 when the weights are on this Host; "" when no estimate exists. The free
 // memory is cardVRAM's, and the comparison is Fit's (fitsIn). A CPU card holds nothing to contest: "".
 func cardBlocked(st *telemetry.Store, h config.Host, cat *cookbook.Catalog, v Verdict) string {
 	card, ok := cat.Cards[v.Recipe.Card]
@@ -436,13 +441,14 @@ func cardBlocked(st *telemetry.Store, h config.Host, cat *cookbook.Catalog, v Ve
 }
 
 // estimate is the card memory the recipe needs at its best estimate: the measured peak when the recipe ran on this
-// Host, else the weights' size x 1.10 when they are on this Host; 0 when neither exists.
+// Host, else the weights' size and the KV cache for the launch's context x 1.10 (the engine's buffers, which grow with
+// both) when they are on this Host; 0 when neither exists.
 func (v Verdict) estimate() (need uint64, measured bool) {
 	switch {
 	case v.ran && v.peak.VRAM > 0:
 		return v.peak.VRAM, true
 	case v.here && v.disk > 0:
-		return v.disk * 11 / 10, false
+		return (v.disk + v.KV.Bytes) * 11 / 10, false
 	}
 	return 0, false
 }
@@ -640,12 +646,21 @@ func (v Verdict) peakRAM() uint64 {
 	return 0
 }
 
-// unifiedShortfall says why a unified Host cannot hold a recipe that takes gpu bytes of GPU memory: that and the RAM
-// its launch needs add up (they are one pool) to more than the RAM less the reserve, so macOS would swap. "" for any
-// other Host, and when the sum is not known to be too much.
-func (v Verdict) unifiedShortfall(gpu uint64) string {
+// unifiedShortfall says why a unified Host cannot hold a recipe that takes gpu bytes of GPU memory (measured, or an
+// estimate): an estimate above the GPU memory limit (fitsIn), unless a proof run on this very card shows it loads; or
+// that and the RAM its launch needs adding up (they are one pool) to more than the RAM less the reserve. Either way
+// macOS would swap. "" for any other Host, and when the need is not known to be too much.
+func (v Verdict) unifiedShortfall(gpu uint64, measured bool) string {
 	if !v.mem.Unified || v.mem.RAM == 0 || gpu == 0 {
 		return ""
+	}
+	what := units.Bytes(gpu) + " GPU memory"
+	if !measured && v.KV.Bytes > 0 {
+		what += fmt.Sprintf(" (weights and a %s KV cache for %s tokens, x 1.10)", units.Bytes(v.KV.Bytes), tokensText(v.KV.Tokens))
+	}
+	if !measured && !v.provenHere() && v.mem.Limit > 0 && !fitsIn(gpu, v.mem.Limit, false) {
+		return fmt.Sprintf("needs %s; the GPU memory limit of %s is %s, so macOS would swap: pick a recipe with a shorter context or smaller weights",
+			what, v.host, units.Bytes(v.mem.Limit))
 	}
 	budget := uint64(0)
 	if v.mem.RAM > v.mem.Reserve {
@@ -656,8 +671,17 @@ func (v Verdict) unifiedShortfall(gpu uint64) string {
 	if gpu+ram <= budget {
 		return ""
 	}
-	return fmt.Sprintf("needs %s GPU memory + %s RAM = %s, one pool; %s has %s RAM less a %s reserve (gpu.reserve) = %s",
-		units.Bytes(gpu), units.Bytes(ram), units.Bytes(gpu+ram), v.host, units.Bytes(v.mem.RAM), units.Bytes(v.mem.Reserve), units.Bytes(budget))
+	return fmt.Sprintf("needs %s + %s RAM = %s, one pool; %s has %s RAM less a %s reserve (gpu.reserve) = %s, so macOS would swap",
+		what, units.Bytes(ram), units.Bytes(gpu+ram), v.host, units.Bytes(v.mem.RAM), units.Bytes(v.mem.Reserve), units.Bytes(budget))
+}
+
+// provenHere reports whether a proof run on the recipe's own card (not a smaller Mac's, not only reported by its
+// author) shows it loads there, which outweighs an estimate.
+func (v Verdict) provenHere() bool {
+	if v.Recipe.Kin != "" || v.Recipe.Draft {
+		return false
+	}
+	return slices.ContainsFunc(v.Recipe.Proof, func(p cookbook.Proof) bool { return !p.Withdrawn && !p.Reported })
 }
 
 // NeedGiB is the number the recipe's "needs" give under key ("host_ram_gb", "disk_gb"), in GiB; 0 when it says none.

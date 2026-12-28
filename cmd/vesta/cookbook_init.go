@@ -131,6 +131,14 @@ func createCookbook(dir string, extra ...cookbook.SeedFile) (cookbookInitResult,
 		files = append(slices.Clone(files), cookbook.AppleSeeds()...)
 	}
 	files = append(slices.Clone(files), extra...)
+	seen := map[string]bool{}
+	for i := len(files) - 1; i >= 0; i-- { // a later file of one path wins
+		if seen[files[i].Path] {
+			files = slices.Delete(files, i, i+1)
+			continue
+		}
+		seen[files[i].Path] = true
+	}
 	for _, f := range files {
 		file := filepath.Join(dir, f.Path)
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -236,4 +244,46 @@ func wireCookbook(path, line string) (set bool, why string, err error) {
 		return false, "", err
 	}
 	return true, "", nil
+}
+
+// missingSeeds is the files of seeds that the Cookbook at dir does not have.
+func missingSeeds(dir string, seeds []cookbook.SeedFile) []cookbook.SeedFile {
+	var out []cookbook.SeedFile
+	for _, f := range seeds {
+		if _, err := os.Stat(filepath.Join(dir, f.Path)); errors.Is(err, fs.ErrNotExist) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// seedPaths is the paths of files.
+func seedPaths(files []cookbook.SeedFile) []string {
+	out := make([]string, len(files))
+	for i, f := range files {
+		out[i] = f.Path
+	}
+	return out
+}
+
+// addSeeds writes files into the existing Cookbook at dir and commits them, and only them, with message. A Cookbook
+// git cannot commit in keeps the files, which vesta serve reads at its next start.
+func addSeeds(dir string, files []cookbook.SeedFile, message string) error {
+	for _, f := range files {
+		file := filepath.Join(dir, f.Path)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			return err
+		}
+		if err := atomicfile.Write(file, []byte(f.Body), 0o644); err != nil {
+			return err
+		}
+	}
+	args := append([]string{"-C", dir, "commit", "--quiet", "-m", message, "--"}, seedPaths(files)...)
+	if b, err := exec.Command("git", append([]string{"-C", dir, "add", "--"}, seedPaths(files)...)...).CombinedOutput(); err != nil {
+		return fmt.Errorf("git add: %v: %s", err, strings.TrimSpace(string(b)))
+	}
+	if b, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("git commit: %v: %s", err, strings.TrimSpace(string(b)))
+	}
+	return nil
 }
