@@ -11,11 +11,25 @@ without translation.
 
 **Registry**:
 A public catalog of cards, engine profiles, launches and proven recipes in local-ai-registry's format. Vesta only reads
-it and writes to it only when a person publishes a proven recipe. The default one is
-[local-ai-registry](https://github.com/sybil-solutions/local-ai-registry); a Host may name several, each with a name
-(the Source of its recipes) and a role: `upstream`, someone else's, whose launches are untrusted until the image
-allowlist passes, or `own`, the owner's, which is trusted like the Cookbook. The first to hold an id keeps it.
+it and writes to it only when a person publishes a proven recipe. Two are public: the Vesta Registry and Sybil's,
+[local-ai-registry](https://github.com/sybil-solutions/local-ai-registry), the broad one. A Host may name several, in
+order, each with a name (the Source of its recipes) and a role: `upstream`, someone else's, whose launches are untrusted
+until the image allowlist passes, or `own`, the owner's, which is trusted like the Cookbook. The first to hold an id
+keeps it.
 _Avoid_: hub, upstream catalog
+
+**Vesta Registry**:
+The small Registry the Vesta project keeps (`vestahq/recipes`): one tested first model per Machine class, with the card
+files, engine profiles and launches it needs, in Sybil's format so a recipe moves either way unchanged. A Host reads it
+after the Cookbook and before Sybil's Registry, and ADR 0025 says what qualifies a recipe for it. It is being set up:
+until `vesta init` fetches it, a Host reads Sybil's Registry only.
+_Avoid_: official catalog, starter pack, the recipes repo
+
+**Machine class**:
+A vendor and a memory size (Apple Silicon with 24 GB, NVIDIA with 16 GB), or a CPU, for which the Vesta Registry keeps
+one first model. It reaches a Host through the Host's card: the recipe is proven on the class's reference card, its
+slowest common one, and copied onto each other card of the class.
+_Avoid_: tier, hardware profile
 
 **Cookbook**:
 The git repo of one owner (a person or a team), in the Registry's layout, holding what that owner's Hosts share: cards,

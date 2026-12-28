@@ -2,6 +2,8 @@
 
 Status: accepted (2026-12-14, the maintainer). Supersedes the Consequences of [0001](0001-registry-format-personal-tool.md) that call the Cookbook
 "a small private repo" and the Registry "the public catalogue", now that Vesta is open source.
+Its "never in a second catalogue" is narrowed by [0025](0025-a-vesta-registry-of-first-models-before-sybils.md): a
+small Vesta Registry of tested first models, in Sybil's format, is read before Sybil's.
 
 ## Decisions
 

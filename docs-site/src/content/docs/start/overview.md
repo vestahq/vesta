@@ -23,7 +23,8 @@ ran and how fast. Hosts that register with each other form a **Fleet**, so any H
 A Host knows its models from two git repos. The **Cookbook** is yours: your cards, engine profiles, recipes,
 Drafts, aliases, Pools and Plans. The **Registry** is the public
 [local-ai-registry](https://github.com/sybil-solutions/local-ai-registry), maintained by Sybil Solutions: recipes
-with measured speeds. A **Recipe** says how to run one model on one card; see [What is a Recipe](/docs/start/what-is-a-recipe/).
+with measured speeds. A small Vesta Registry, one tested first model per machine class, is being set up to be read
+before it. A **Recipe** says how to run one model on one card; see [What is a Recipe](/docs/start/what-is-a-recipe/).
 Vesta starts a Recipe as a **Deployment**. On Linux it goes through **Berth**, a separate program that arbitrates
 the cards between Deployments, so two never fight over one card. On a Mac or a CPU evaluation Host, Vesta's own local
 executor starts the engine.

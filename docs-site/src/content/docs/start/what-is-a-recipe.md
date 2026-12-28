@@ -41,6 +41,13 @@ Two git repositories, side by side on each Host:
 split are in [ADR 0016](/docs/adr/0016-registry-is-shared-cookbook-is-yours/); the files of a Cookbook are listed in
 [Cookbook files](/docs/reference/cookbook-files/).
 
+A second, small Registry is being set up: the Vesta Registry (`vestahq/recipes`), kept by the Vesta project, with one
+first model per machine class (Apple Silicon with 16, 24 or 32 GB, NVIDIA with 12, 16, 24 or 32 GB, CPU), each measured
+on a real machine of that class and checked by a [Probe](/docs/concepts/glossary/#probe). It is in the same format, its
+recipes are also offered to Sybil's Registry, and a Host will read it after the Cookbook and before Sybil's. Until
+`vesta init` fetches it, a Host reads Sybil's Registry only. [ADR 0025](/docs/adr/0025-a-vesta-registry-of-first-models-before-sybils/)
+has the rules.
+
 ## From a Recipe to a running model
 
 1. `vesta models` lists the Recipes this Host's card can run, with the speed measured on that card.
