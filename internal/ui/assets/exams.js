@@ -202,10 +202,12 @@ function render() {
   const { exams, errors } = view.exams.data;
   const notes = (errors || []).map((e) => noticeHTML(e, true)).join("");
   const head = (button) => `<div class="panel-head"><h2 id="exams-h" tabindex="-1">Exams</h2>${button}</div>`;
+  // With no Exam the page's title already says Exams, so the panel opens on the first-run state with its own heading.
   const list = exams.length
     ? head(`<button class="btn sm" type="button" data-add="">Add exercise</button>`) + exams.map((e) => examHTML(e, exams.length > 1)).join("")
-    : head("") + `<p class="empty"><span class="empty-h">No Exam yet</span><span class="empty-p">An Exam is a fixed set of Exercises: tasks a model is asked to do in your code. ` +
-      `Build one from your merged history with vesta exam build, or add your own Exercise.</span><button class="btn" type="button" data-add="">Add exercise</button></p>`;
+    : `<div class="empty lead"><h2 class="empty-h" id="exams-h" tabindex="-1">No Exam yet</h2><span class="empty-p">An Exam is a fixed set of Exercises: tasks a model is asked to do in your code. ` +
+      `Build one from your merged history with <code>vesta exam build</code>, or add your own Exercise.</span>` +
+      `<div class="empty-acts"><button class="btn primary" type="button" data-add="">Add exercise</button></div></div>`;
   const draft = $("exam-add-form") ? readForm() : null;
   el.innerHTML = notes + `<section class="card panel" aria-labelledby="exams-h">${list}</section><div id="exam-form"></div>`;
   if (view.form) {
