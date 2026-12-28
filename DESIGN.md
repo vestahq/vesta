@@ -283,13 +283,25 @@ The one gauge every view keeps in sight: a 24 px "used / total GiB" readout over
 model's share (its series color) and other processes (muted grey) on a 3.5 % track, with a legend of each segment in
 GiB and the free remainder. Widths animate over 200 ms when a model loads or a game takes the card.
 
+### Charts
+Every chart answers one plain question, and its heading is that question. One component draws them for a Host and for the
+Fleet (`activity.js`).
+- **Shape:** time in at most a hundred bars for what a card did; a median line over a band of the middle half for what
+  answers did. Never a cloud of dots, never a log axis.
+- **Words first:** the GPU chart opens with its answer as a sentence at 17 px; the numbers follow it.
+- **Told apart twice:** a model has its colour and, in a stack, a pattern (plain for the busiest, hatched for the others); a
+  Host on the trends has a shape. "Outside Vesta" is always hatched grey.
+- **Honest gaps:** no samples is a hatched column, idle is a line on the floor, a bucket with no answer breaks the line.
+- **Picking:** one crosshair through every chart; a press picks, a drag zooms, and the bar over the charts says what is picked
+  with the way back in Persimmon. What is not picked fades, it does not vanish.
+
 ## 6. Do's and Don'ts
 
 ### Do:
 - **Do** give every number its source in words or with the measured dot (filled Persimmon) or lab ring (hollow
   Muted Ink outline).
 - **Do** keep every interactive target at least 44 × 44 px, including table actions and chip-sized buttons.
-- **Do** make every tooltip reachable by tap as well as hover; on the charts, tap pins the readout.
+- **Do** make every tooltip reachable by tap as well as hover; on the charts, a tap picks the bar and lists its requests.
 - **Do** say why a recipe cannot run in its tag ("Needs 4096 GiB RAM, has 31.3", "Not installed") and keep the full
   verdict and the `vesta` command in its title.
 - **Do** use tabular figures for anything that updates live.

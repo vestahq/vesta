@@ -4,7 +4,7 @@ import { esc, num, seconds, stamp, unixSec } from "./format.js";
 import { poolReasonShort, poolReasonText } from "./reasons.js";
 
 const $ = (id) => document.getElementById(id);
-export const REQUEST_CAP = 20; // table rows; the speed chart keeps its own, longer history
+export const REQUEST_CAP = 20; // table rows, and added by each press of Show more
 
 const OUTCOME = {
   ok: '<span class="outcome">OK</span>',
@@ -155,18 +155,50 @@ export function setRequestAliases(models) {
 let emptyHead = "No requests yet";
 let emptyBody = "";
 
-function paint() {
-  $("req-rows").innerHTML = rows.map((r) => requestRow(r, aliases)).join("");
-  markPoolColumn($("req-rows"), rows);
-  const empty = $("req-empty");
-  empty.hidden = rows.length > 0;
-  empty.querySelector(".empty-h").textContent = failure ? "Could not load requests" : emptyHead;
-  empty.querySelector(".empty-p").textContent = failure || emptyBody;
-  $("req-count").textContent = rows.length ? `${rows.length} shown` : "";
+let drill = null; // what was picked on the charts (activity.js onDrill), or null for the newest requests
+let shown = REQUEST_CAP;
+
+// drillHTML says which requests a table lists after a pick on the charts, and how to get the newest back.
+export function drillHTML(d) {
+  const n = d.rows.length;
+  const count = d.loading ? "Reading…" : d.error ? `Could not read them: ${d.error}` : `${d.more ? `the newest ${n}` : n} request${n === 1 ? "" : "s"}`;
+  return `<span><b>${esc(d.title)}</b> <span class="num">${esc(count)}</span></span><button type="button" class="link-btn" data-undrill>Back to the newest</button>`;
 }
 
-// initRequests writes the static footer. Rows come from renderRequests and prependRequest.
-export function initRequests() {
+function paint() {
+  const all = drill ? drill.rows : rows;
+  const list = all.slice(0, shown);
+  $("req-h").textContent = drill ? "Requests behind the charts" : "Recent requests";
+  $("req-drill").hidden = !drill;
+  if (drill) $("req-drill").innerHTML = drillHTML(drill);
+  $("req-rows").innerHTML = list.map((r) => requestRow(r, aliases)).join("");
+  markPoolColumn($("req-rows"), list);
+  const empty = $("req-empty");
+  empty.hidden = list.length > 0 || Boolean(drill?.loading);
+  empty.querySelector(".empty-h").textContent = drill ? "No request ran then" : failure ? "Could not load requests" : emptyHead;
+  empty.querySelector(".empty-p").textContent = drill ? "Load without a request came from outside Vesta, or from a request still running." : failure || emptyBody;
+  $("req-count").textContent = list.length ? `${list.length}${drill ? ` of ${all.length}` : ""} shown` : "";
+  $("req-more").hidden = all.length <= list.length;
+  $("req-foot").hidden = Boolean(drill);
+}
+
+// setRequestDrill lists the requests behind a pick on the charts, newest first, or the newest again (null).
+export function setRequestDrill(d) {
+  if (d?.title !== drill?.title) shown = REQUEST_CAP;
+  drill = d && { ...d, rows: d.rows.map(({ r }) => r).sort((a, b) => b.id - a.id) };
+  paint();
+}
+
+// initRequests writes the static footer. Rows come from renderRequests, prependRequest and setRequestDrill; undrill is
+// called to go back from the last.
+export function initRequests({ undrill }) {
+  $("req-drill").addEventListener("click", (event) => {
+    if (event.target.closest("[data-undrill]")) undrill();
+  });
+  $("req-more").addEventListener("click", () => {
+    shown += REQUEST_CAP;
+    paint();
+  });
   const empty = $("req-empty");
   emptyHead = empty.querySelector(".empty-h").textContent;
   emptyBody = empty.querySelector(".empty-p").textContent;

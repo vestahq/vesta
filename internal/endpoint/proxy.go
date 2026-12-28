@@ -381,6 +381,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, client clients.
 		up.Header.Set("Authorization", "Bearer "+st.Key)
 	}
 	setForwardedFor(up.Header, r, client)
+	defer s.deps.Live.Begin(telemetry.InFlight{At: q.At, Client: q.Client, Deployment: q.Deployment})()
 
 	sent := time.Now() // TTFT is measured from the engine call, not from the handler start
 	res, err := s.upstream.Do(up)

@@ -26,10 +26,18 @@ const (
 	minPrompt = 2000
 )
 
+// decodeSpeed is an answer's decode speed in tokens/s: the one its engine reported or, when it reported none (vLLM), its
+// output tokens over the generation time, duration less time to first token. 0 when the time to first token is not
+// known either: without it the prefill would count as generation.
+func decodeSpeed(reported float64, tokens int, ttftMS, durationMS int64) float64 {
+	if reported <= 0 && ttftMS > 0 && durationMS > ttftMS {
+		return float64(tokens) / (float64(durationMS-ttftMS) / 1000)
+	}
+	return reported
+}
+
 // RecipeSpeeds summarises host's ok chat answers (chat, messages, responses) of 64+ tokens since since, per recipe. An
-// answer whose engine reported no decode speed (vLLM) counts with its output tokens over the generation time, duration
-// less time to first token, and only when the time to first token is known: without it the prefill would count as
-// generation. A time to first token of 0 is unknown and stays out of the TTFT median.
+// answer counts with its decodeSpeed, and not at all without one. A time to first token of 0 is unknown and stays out of the TTFT median.
 func (s *Store) RecipeSpeeds(host string, since time.Time) (map[string]Speed, error) {
 	rows, err := s.read.Query(`SELECT recipe, at, prompt_tokens, cached_tokens, output_tokens, ttft_ms, duration_ms,
 		prefill_tps, decode_tps, shared FROM requests WHERE host = ? AND at >= ? AND outcome = 'ok'
@@ -54,10 +62,7 @@ func (s *Store) RecipeSpeeds(host string, since time.Time) (map[string]Speed, er
 		if err := rows.Scan(&recipe, &at, &prompt, &cached, &out, &ttft, &dur, &prefill, &decode, &shared); err != nil {
 			return nil, fmt.Errorf("telemetry: recipe speeds: %w", err)
 		}
-		if decode <= 0 && ttft > 0 && dur > ttft {
-			decode = float64(out) / (float64(dur-ttft) / 1000)
-		}
-		if decode <= 0 {
+		if decode = decodeSpeed(decode, out, ttft, dur); decode <= 0 {
 			continue
 		}
 		a := by[recipe]

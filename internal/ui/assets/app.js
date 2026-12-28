@@ -1,18 +1,18 @@
 // Boot, pairing, the live stream, the Host on screen, the view and window selectors, and toasts. This module renders
-// nothing itself: sidebar.js, charts.js, requests.js, models.js, hosts.js and fleet.js render what it feeds them.
+// nothing itself: sidebar.js, activity.js, requests.js, models.js, hosts.js and fleet.js render what it feeds them.
 import { ApiError, describeFailure, get, post, openStream, setHost, setUnauthorizedHandler } from "./api.js";
 import { setAliases } from "./colors.js";
 import { esc } from "./format.js";
 import { isNone, memoryOf, setHostMemory } from "./memory.js";
 import { initSidebar, renderState, renderSample, setHostLabel, clearRail, showFleetRail } from "./sidebar.js";
-import { initCharts, fetchWindow, applyWindow, failWindow, setModels, addSample, addEvent, addRequest, restyleCharts } from "./charts.js";
-import { REQUEST_CAP, initRequests, renderRequests, renderRequestsFailure, prependRequest, setRequestAliases } from "./requests.js";
+import { createActivity } from "./activity.js";
+import { REQUEST_CAP, initRequests, prependRequest, renderRequests, renderRequestsFailure, setRequestAliases, setRequestDrill } from "./requests.js";
 import { initModels, showModels, hideModels, modelsNav, modelsStateChanged, setModelsHost, setModelsNav, setModelsKept } from "./models.js";
 import { hidePools, initPools, poolsNav, setPoolsHost, setPoolsNav, showPools } from "./pools.js";
 import { initRoles, showRoles, hideRoles, setRolesHost } from "./roles.js";
 import { initExams, showExams, hideExams, setExamsHost } from "./exams.js";
 import { FLEET, buildHash, hostNote, messageHTML, openList, pageHead, parseHash, renderHostNote, renderSwitcher, titleOf, unknownHostNote } from "./hosts.js";
-import { initFleet, showFleet, hideFleet, pauseFleet, resumeFleet, setFleetWindow, restyleFleet } from "./fleet.js";
+import { initFleet, showFleet, fleetHeading, hideFleet, pauseFleet, resumeFleet, setFleetWindow, restyleFleet } from "./fleet.js";
 import { STALE_SECONDS, createHold, mergeCursor, quietSeconds, resumeFrom, rowsCursor, staleStep } from "./liveness.js";
 import { initStart, loadStart, setStartHost, startModels } from "./getstarted.js";
 import { initContours } from "./contours.js";
@@ -29,6 +29,9 @@ const requestsPath = `/requests?limit=${REQUEST_CAP}`;
 const $ = (id) => document.getElementById(id);
 // hold keeps a fresh stream's messages back while the page fetches its data (see createHold).
 const hold = createHold();
+// charts are the Host view's (activity.js), of one Host, which they call HOST whatever its name.
+let charts = null;
+const HOST = "host";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const app = {
@@ -52,7 +55,6 @@ const app = {
   host: "", // the peer on screen; "" for this Host
   hosts: [], // GET /hosts
   gen: 0, // bumped on every load; replies for an older one are dropped
-  winSeq: 0, // counts window reads; a reply for an older one is dropped
   connecting: "", // the Host being loaded, for its "Connecting…" status
   viewLoad: Promise.resolve(), // the Models or Roles view's load for the Host being loaded
   message: "", // why the Host on screen cannot be shown (unreachable, outdated, refused), or ""
@@ -289,7 +291,7 @@ function setHash(push = false) {
 
 function applyState(state) {
   renderState(state);
-  setModels(state.models);
+  charts.host(HOST, { aliases: new Map((state.models || []).map((m) => [m.name, m.alias])) });
   setRequestAliases(state.models);
   setModelsKept(state.units);
   startModels(state.models);
@@ -305,32 +307,29 @@ function paintRequests(requests, error) {
   } else renderRequests(requests);
 }
 
-// paintMemoryWords says "GPU memory" for a unified Host and "VRAM" for any other, in the headings the page prints once.
+// paintMemoryWords says "GPU memory" for a unified Host and "VRAM" for any other in the rail, and shows a Host with no GPU
+// as one: no memory meter, no Free the GPU, and a note saying why.
 function paintMemoryWords(mem) {
   setHostMemory(mem);
-  paintHostKind(mem);
-  const h = $("vram-h");
-  h.firstChild.textContent = `${mem.label} over time `;
-  $("vram-chart").setAttribute("aria-label", `${mem.label} over time`);
   $("meter-k").textContent = `${mem.label} now`;
-}
-
-// paintHostKind shows a Host with no GPU as one: no memory meter, no Free the GPU, no VRAM chart, and a note saying why.
-function paintHostKind(mem) {
   const none = isNone(mem);
-  for (const id of ["meter-panel", "free-wrap", "vram-panel"]) $(id).hidden = none;
+  for (const id of ["meter-panel", "free-wrap", "rail-vram"]) $(id).hidden = none;
   $("host-kind").hidden = !none;
-  $("rail-vram").hidden = none;
 }
 
 function applyStatus(status) {
   if (!app.host) app.self = status.host;
   app.evaluation = status.evaluation === true;
   setAliases(status.aliases);
-  paintMemoryWords(memoryOf(status));
+  const mem = memoryOf(status);
+  paintMemoryWords(mem);
   paintHost();
   applyState(status);
-  if (status.sample) renderSample(status.sample);
+  charts.host(HOST, { state: "ok", mem, label: status.host });
+  if (status.sample) {
+    renderSample(status.sample);
+    charts.sample(HOST, status.sample);
+  }
 }
 
 function stopStream() {
@@ -339,30 +338,15 @@ function stopStream() {
   app.connected = false;
 }
 
-// snapshot reads what the page shows of the Host: its status, the window's series, events and requests, and the Recent
-// requests table. The table is the newest rows of the window's requests when the window has enough of them to cover it;
-// a window with fewer may leave out older rows that belong in it, so those come from GET /requests. The window and the
-// table fail on their own (a toast says so); the status must succeed, and a 401 on anything is thrown.
+// snapshot reads what the page shows of the Host: its status, what its charts show and the newest requests. The charts
+// and the table fail on their own (a toast says so); the status must succeed, and a 401 on anything is thrown.
 async function snapshot() {
-  const winName = app.win;
-  const [status, win] = await Promise.allSettled([get("/status"), fetchWindow(winName)]);
+  const [status, win, requests] = await Promise.allSettled([get("/status"), charts.read(HOST), get(requestsPath)]);
   if (status.status === "rejected") throw status.reason;
-  const unauthorized = (r) => r.status === "rejected" && r.reason instanceof ApiError && r.reason.status === 401;
-  if (unauthorized(win)) throw win.reason;
-  const snap = { status: status.value, winName, win: null, winError: null, requests: null, requestsError: null };
-  if (win.status === "fulfilled") snap.win = win.value;
-  else snap.winError = win.reason;
-  if (snap.win && snap.win.requests.length >= REQUEST_CAP) {
-    snap.requests = snap.win.requests;
-    return snap;
+  for (const r of [win, requests]) {
+    if (r.status === "rejected" && r.reason instanceof ApiError && r.reason.status === 401) throw r.reason;
   }
-  try {
-    snap.requests = await get(requestsPath);
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 401) throw err;
-    snap.requestsError = err;
-  }
-  return snap;
+  return { status: status.value, win: win.value ?? null, winError: win.reason, requests: requests.value ?? null, requestsError: requests.reason };
 }
 
 // showSnapshot draws a snapshot and moves the cursor to cover it.
@@ -370,14 +354,12 @@ function showSnapshot(snap) {
   app.connecting = "";
   applyStatus(snap.status);
   paintRequests(snap.requests, snap.requestsError);
-  if (snap.winName === app.win) {
-    if (snap.win) applyWindow(snap.winName, snap.win);
-    else {
-      failWindow(snap.winName);
-      fail(`Could not load ${snap.winName} history: ${snap.winError.message}`);
-    }
+  if (snap.win) charts.show(HOST, snap.win);
+  else {
+    charts.fail(HOST, snap.winError.message);
+    fail(`Could not load the charts: ${snap.winError.message}`);
   }
-  app.cursor = mergeCursor(app.cursor, rowsCursor(snap.win?.events ?? [], [...(snap.win?.requests ?? []), ...(snap.requests ?? [])]));
+  app.cursor = mergeCursor(app.cursor, rowsCursor(snap.win?.events ?? [], snap.requests ?? []));
   app.loaded = true;
   app.unsynced = false;
 }
@@ -437,15 +419,15 @@ function openLive(gen) {
       state: live(applyState),
       sample: live((sample) => {
         renderSample(sample);
-        addSample(sample);
+        charts.sample(HOST, sample);
       }),
       event: live((ev) => {
-        addEvent(ev);
+        charts.event(HOST, ev);
         modelsStateChanged();
       }),
       request: live((req) => {
         prependRequest(req);
-        addRequest(req);
+        charts.touch(HOST);
       }),
       ping: touch,
       // The page reopens the stream itself, so the cursor decides what it fetches; the browser's own retry would not.
@@ -511,23 +493,6 @@ function onUnauthorized() {
   showPair("This browser is no longer paired.");
 }
 
-// refreshWindow reads the window on the picker for the Host on screen. A reply that arrives after another pick or
-// another Host's load took over is dropped: it would draw one window's data under another's label.
-async function refreshWindow() {
-  const win = app.win;
-  const seq = ++app.winSeq;
-  const gen = app.gen;
-  const current = () => seq === app.winSeq && gen === app.gen;
-  try {
-    const data = await fetchWindow(win);
-    if (current()) applyWindow(win, data);
-  } catch (err) {
-    if (!current()) return;
-    failWindow(win);
-    fail(`Could not load ${win} history: ${err.message}`);
-  }
-}
-
 function paintWindow() {
   for (const b of $("win").querySelectorAll("button[data-win]")) {
     b.setAttribute("aria-pressed", String(b.dataset.win === app.win));
@@ -541,17 +506,17 @@ function onWindowClick(event) {
   saveWindow(app.win);
   paintWindow();
   if (app.host === FLEET) setFleetWindow(app.win);
-  else refreshWindow();
+  else charts.setWindow(app.win);
 }
 
 // The window picker is the top bar's last control, except on a phone, where the bar is one row (the Host switcher and the
-// view picker) and the picker sits in the head of the Telemetry card it applies to: the Host's, or the Fleet's.
+// view picker) and the picker sits in the head of the first Telemetry chart: the Host's, or the Fleet's.
 const phone = typeof matchMedia === "function" ? matchMedia("(max-width: 560px)") : null;
 
 function placeWindowPicker() {
   const win = $("win");
   if (phone?.matches) {
-    const title = $(app.host === FLEET ? "fv-h" : "vram-h");
+    const title = app.host === FLEET ? fleetHeading() : charts.heading();
     if (win.previousElementSibling !== title) title.after(win);
   } else if (win.parentElement.id !== "topbar") {
     $("topbar").append(win);
@@ -652,6 +617,8 @@ async function loadHost() {
   clearRail();
   showMessage("");
   setLive("info", "Connecting…");
+  charts.setHosts([{ name: HOST, peer: app.host, label: app.host || app.self }]);
+  charts.setWindow(app.win);
   app.connecting = app.host;
   paintHost();
   const seq = openLive(gen); // the stream first: a row written while the fetch runs reaches the page either way
@@ -766,8 +733,11 @@ function onNavigate() {
 // start at the new Host's content, not at the page. A message panel has focused its own heading already.
 function focusHeading() {
   if (app.message) return;
+  if (app.view === "telemetry") {
+    (app.host === FLEET ? fleetHeading() : charts.heading()).focus();
+    return;
+  }
   const target = {
-    telemetry: app.host === FLEET ? "fv-h" : "vram-h",
     models: "", // its heading is the selected model's, or the filter when none is picked
     pools: "", // the Pool in focus takes it itself when it loads; else the page's heading
     roles: "roles-h",
@@ -797,6 +767,13 @@ function onHostClick(event) {
   const pick = t.closest("[data-host]");
   if (pick) switchHost(pick.dataset.host);
   else if (t.closest("[data-retry]")) loadHost().catch((err) => fail(err.message));
+}
+
+// bringTable brings a requests table on screen, its heading focused, after a pick on the charts.
+function bringTable(heading) {
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  $(heading).focus({ preventScroll: true });
+  $(heading).scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
 }
 
 async function boot() {
@@ -837,15 +814,18 @@ async function boot() {
 
 async function start() {
   initContours();
-  initTheme({ changed: () => { restyleCharts(); restyleFleet(); } });
+  charts = createActivity($("act-host"), {
+    onDrill: setRequestDrill,
+    toTable: () => bringTable("req-h"),
+  });
+  initTheme({ changed: () => { charts.restyle(); restyleFleet(); } });
   initToast();
   initPairing({ notify, fail, paired: boot });
   new MutationObserver(announceLive).observe($("live-text"), { childList: true, characterData: true, subtree: true });
   initSidebar({ notify, fail });
-  initCharts();
-  initRequests();
+  initRequests({ undrill: () => charts.reset() });
   initModels({ notify, fail, showHost: switchHost, navigated: setHash });
-  initFleet({ showHost: switchHost });
+  initFleet({ showHost: switchHost, bringTable });
   initPools({ notify, fail });
   initRoles({ notify, fail });
   initExams({ notify, fail });

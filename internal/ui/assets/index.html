@@ -24,6 +24,9 @@
 <link rel="modulepreload" href="format.js">
 <link rel="modulepreload" href="sidebar.js">
 <link rel="modulepreload" href="charts.js">
+<link rel="modulepreload" href="activity.js">
+<link rel="modulepreload" href="activitydata.js">
+<link rel="modulepreload" href="activitydraw.js">
 <link rel="modulepreload" href="requests.js">
 <link rel="modulepreload" href="models.js">
 <link rel="modulepreload" href="pools.js">
@@ -166,56 +169,14 @@
     <div class="view" id="view-telemetry">
       <section class="card panel getstarted" id="getstarted" aria-labelledby="gs-h" hidden></section>
 
-      <section class="card panel" id="vram-panel" aria-labelledby="vram-h">
-        <div class="panel-head">
-          <h2 id="vram-h" tabindex="-1">VRAM over time <span class="label">GiB</span></h2>
-          <div class="legend" id="vram-legend"></div>
-        </div>
-        <div class="ro-bar"><span id="vram-when">Latest</span><button class="link-btn" id="vram-reset" type="button" hidden>Back to latest</button></div>
-        <div class="readout" id="vram-ro"></div>
-        <div class="chart-wrap">
-          <div class="chart" id="vram-chart" role="slider" tabindex="0" aria-label="VRAM over time" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="No samples in this window" aria-describedby="vram-summary vram-help"></div>
-          <div class="chart-state" id="vram-state" hidden></div>
-          <div class="tip" id="vram-tip" hidden></div>
-        </div>
-        <p class="sr" id="vram-summary"></p>
-        <p class="sr" id="vram-help">Left and right arrow keys move along the samples, Page Up and Page Down jump ten, Home and End go to the first and the latest, Enter pins the readout to the sample and Escape lets it go.</p>
-        <ul class="sr" id="vram-events" aria-label="Events in this window"></ul>
-        <p class="ev-note" id="vram-fails" hidden></p>
-        <div class="ev-legend" role="group" aria-label="Event markers">
-          <span><svg viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Start requested</span>
-          <span><svg viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg>Ready</span>
-          <span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 0.5 9.5 5 5 9.5 0.5 5Z" fill="currentColor"/></svg>Drained or stopped</span>
-          <span class="warn"><svg viewBox="0 0 10 10" aria-hidden="true"><rect x="1" y="1" width="8" height="8" fill="currentColor"/></svg>Game started</span>
-          <span class="warn"><svg viewBox="0 0 10 10" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Game ended</span>
-          <span class="danger"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 0.5 9.5 9.5H0.5Z" fill="currentColor"/></svg>Failure <span class="fsub">(×n: a run of repeated failures)</span></span>
-        </div>
-      </section>
-
-      <section class="card panel" aria-labelledby="speed-h">
-        <div class="panel-head">
-          <h2 id="speed-h">Speed per request</h2>
-          <div class="legend" id="speed-legend"></div>
-        </div>
-        <div class="ro-bar"><span id="speed-when">Latest request</span><button class="link-btn" id="speed-reset" type="button" hidden>Back to latest</button></div>
-        <div class="readout" id="speed-ro"></div>
-        <div class="sub-k"><span>Decode · tokens/s</span></div>
-        <div class="chart-wrap">
-          <div class="chart chart-sm" id="tps-chart" role="img" aria-label="Decode speed per request"></div>
-          <div class="chart-state" id="speed-state" hidden></div>
-        </div>
-        <div class="sub-k"><span>Time to first token · seconds, log scale</span></div>
-        <div class="chart-wrap">
-          <div class="chart chart-sm" id="ttft-chart" role="img" aria-label="Time to first token per request"></div>
-          <div class="chart-state" id="ttft-state" hidden></div>
-        </div>
-      </section>
+      <div class="activity" id="act-host"></div>
 
       <section class="card panel" aria-labelledby="req-h">
         <div class="panel-head">
-          <h2 id="req-h">Recent requests</h2>
+          <h2 id="req-h" tabindex="-1">Recent requests</h2>
           <span class="legend num" id="req-count"></span>
         </div>
+        <p class="drill" id="req-drill" role="status" hidden></p>
         <div class="table-wrap req-wrap" role="region" tabindex="0" aria-label="Recent requests table">
           <table class="req-table">
             <thead>
@@ -229,59 +190,21 @@
           </table>
         </div>
         <p class="empty" id="req-empty" hidden><span class="empty-h">No requests yet</span><span class="empty-p">Requests through this host appear here as they finish.</span></p>
+        <button class="btn more" id="req-more" type="button" hidden>Show more</button>
         <div class="table-foot" id="req-foot"></div>
       </section>
     </div>
 
     <div class="view" id="view-fleet" hidden>
-      <section class="card panel" aria-labelledby="fv-h">
-        <div class="panel-head">
-          <h2 id="fv-h" tabindex="-1">VRAM over time <span class="label">GiB</span></h2>
-          <div class="legend" id="fv-legend"></div>
-        </div>
-        <div class="ro-bar"><span id="fv-when">Latest</span><button class="link-btn" id="fv-reset" type="button" hidden>Back to latest</button></div>
-        <div id="fv-hosts"></div>
-        <p class="sr" id="fv-help">Left and right arrow keys move along this Host's samples, Page Up and Page Down jump ten, Home and End go to the first and the latest, Enter pins every Host's readout to that time and Escape lets it go.</p>
-        <div class="ev-legend" role="group" aria-label="Event markers">
-          <span><svg viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Start requested</span>
-          <span><svg viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg>Ready</span>
-          <span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 0.5 9.5 5 5 9.5 0.5 5Z" fill="currentColor"/></svg>Drained or stopped</span>
-          <span class="warn"><svg viewBox="0 0 10 10" aria-hidden="true"><rect x="1" y="1" width="8" height="8" fill="currentColor"/></svg>Game started</span>
-          <span class="warn"><svg viewBox="0 0 10 10" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Game ended</span>
-          <span class="danger"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 0.5 9.5 9.5H0.5Z" fill="currentColor"/></svg>Failure <span class="fsub">(×n: a run of repeated failures)</span></span>
-        </div>
-      </section>
-
-      <section class="card panel" aria-labelledby="fs-h">
-        <div class="panel-head">
-          <h2 id="fs-h">Speed per request</h2>
-          <div class="legend" id="fs-legend"></div>
-        </div>
-        <p class="pnotice fs-notice" id="fs-notice" role="status" hidden></p>
-        <div class="ro-bar" id="fs-ro-bar"><span>Latest answer, Local models</span></div>
-        <div class="tiles" id="fs-ro"></div>
-        <div class="fs-prov" id="fs-prov" hidden>
-          <div class="sub-k"><span>Provider calls <span class="fsub">reported by Harnesses; no decode speed</span></span></div>
-          <div class="table-wrap prov-body" role="region" tabindex="0" aria-label="Provider calls by model"></div>
-        </div>
-        <div class="sub-k"><span>Decode · tokens/s</span><span class="shapes" id="fs-shapes"></span></div>
-        <div class="chart-wrap">
-          <div class="chart chart-sm" id="fs-tps" role="img" aria-label="Decode speed per request"></div>
-          <div class="chart-state" id="fs-state" hidden></div>
-        </div>
-        <div class="sub-k"><span>Time to first token · seconds, log scale</span><label class="toggle"><input type="checkbox" id="fs-prov-show"> <svg class="ring" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3.2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Show Provider calls</label></div>
-        <div class="chart-wrap">
-          <div class="chart chart-sm" id="fs-ttft" role="img" aria-label="Time to first token per request"></div>
-          <div class="chart-state" id="fs-ttft-state" hidden></div>
-        </div>
-      </section>
+      <div class="activity" id="act-fleet"></div>
 
       <section class="card panel" aria-labelledby="fr-h">
         <div class="panel-head">
-          <h2 id="fr-h">Recent requests</h2>
+          <h2 id="fr-h" tabindex="-1">Recent requests</h2>
           <span class="legend num" id="fr-count"></span>
         </div>
-        <div class="req-filters" role="group" aria-label="Filter the requests">
+        <p class="drill" id="fr-drill" role="status" hidden></p>
+        <div class="req-filters" id="fr-filters" role="group" aria-label="Filter the requests">
           <div class="seg" role="group" aria-label="Local or Provider" id="fr-kind">
             <button type="button" data-kind="all" aria-pressed="true">All</button>
             <button type="button" data-kind="local" aria-pressed="false">Local</button>

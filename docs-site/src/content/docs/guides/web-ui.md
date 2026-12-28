@@ -37,11 +37,30 @@ per Host and browser; no command. A name that is already a Client of another kin
 says so. Hosts of the Fleet need the same vesta. Removing a browser with `vesta clients rm NAME` removes it on every
 Host of the Fleet that answers, and says which one did not so the command can be run there.
 
-**Telemetry.** The page shows the Host's VRAM with GPU power, temperature, load and host RAM, its Deployments with Start and
-Stop, the speed and first-token charts, and the recent requests. The table filters by Local or Provider, Host and Pool,
+**Telemetry.** Each chart answers the question in its heading, for the last hour, 24 hours or 7 days:
+
+- **Is the GPU busy, and who is using it?** One bar per stretch of time, as high as the GPU's load and colored by model,
+  under a sentence that says how much of the time the GPU was at work and which Client asked for most of it. The four
+  readings above the bars (load, power, temperature, memory) are also what picks what the bars show. Below them, "Who
+  used it" ranks the Clients by their share of the work. Hatched grey is load no Vesta request explains: a game, another
+  program. A hatched column is time without samples (the Host was off, or Vesta was not running), which is not the same as
+  idle. Deployment events are markers under the bars; ones that would overlap are one marker with a count, and pressing
+  it lists them.
+- **How fast do the models answer?** and **How long until the first word?** A line for the median answer and a band for the
+  middle half of them, per model.
+
+One crosshair runs through all the charts and every number follows it. Drag along a chart to zoom in. Press a bar, a
+Client, a model or a Host to see only that, and the table lists the requests behind it; the bar over the charts says what
+is picked and has the way back. With the keyboard, the arrow keys walk a chart, Enter lists a bar's requests, Shift with an
+arrow takes in more bars, Enter again zooms in and Escape goes back.
+
+Who the load was for is worked out, not measured, since a card reports one load: Vesta splits the load of each moment
+evenly over the requests an engine was serving then. A request names its Client (the key it came with), not the Harness
+session or the folder it came from, so the page cannot say which of several omp sessions it was.
+
+The requests table filters by Local or Provider, Host and Pool,
 shows the newest 20 and 20 more on request, and opens a row to its detail: the request id, the Client and the Host that
-forwarded it, the Pool's decision, tokens and speeds. The Pool in a row links to the Pools view. A run of repeated failed
-starts is one marker with its count.
+forwarded it, the Pool's decision, tokens and speeds. The Pool in a row links to the Pools view.
 
 **Get started.** A Host that has served no request starts its Telemetry with a **Get started** card of four steps, each with
 its state: the Host healthy (`vesta doctor`'s summary, and each blocking finding with its fix), a model installed (the recipe
@@ -52,15 +71,15 @@ back in that browser.
 
 <figure class="vesta-shot"><a href="/docs/shots/get-started.png"><img class="shot" src="/docs/shots/get-started.png" width="1440" height="900" alt="The Get started card on a Host that has served nothing: the Host is healthy, the second step suggests a model with its download and proven speed and an Install and start button, then the steps to connect a tool and send the first request" loading="lazy" decoding="async"></a></figure>
 
-**A Host with no GPU.** With no card in `host.json`, or only CPU cards, the page shows no memory meter, no VRAM chart and no
+**A Host with no GPU.** With no card in `host.json`, or only CPU cards, the page shows no memory meter, no GPU chart and no
 Free the GPU, and says it has no GPU in their place. Its Models view, when no recipe of the Registry is proven on its cards,
 names them and the closest cards that have recipes.
 
-**Fleet.** The first entry of the Host switcher shows every Host at once: a card per Host in the rail, a VRAM chart per Host,
-the speed charts and one requests table. Under a Host's VRAM meter its card lists the processes outside Vesta that hold
-card memory, largest first (a desktop shell that leaks shows here), when the Host can say. Local answers get the speed tiles and the charts. Calls to a Provider that the
-Harnesses reported sit in a table of their own, because Vesta has no decode speed for them, and join the first-token chart
-only when you ask.
+**Fleet.** The first entry of the Host switcher shows every Host at once: a card per Host in the rail, a GPU chart per Host,
+the answer speed and first word of every Host's models, and one requests table. Under a Host's VRAM meter its card lists the
+processes outside Vesta that hold card memory, largest first (a desktop shell that leaks shows here), when the Host can say.
+A Host that does not answer says so in its place. Calls to a Provider that the Harnesses reported sit in a table of their
+own, because they use no GPU here and Vesta has no decode speed for them.
 
 **Free the GPU.** "Free the GPU" stops every Deployment and holds the cards until you press "Release the GPU". It is the
 same as `vesta free` and `vesta free --release`, and the hold survives a restart of `vesta serve`.
@@ -74,7 +93,7 @@ the Host switcher in [Join a Fleet](/docs/guides/join-a-fleet/), the Pools view,
 [Plans and Roles](/docs/guides/plans-and-roles/) and the Exams view in [Exams](/docs/guides/exams/#run-an-exam-from-the-web-ui).
 
 
-<figure class="vesta-shot"><a href="/docs/shots/telemetry.png"><img class="shot" src="/docs/shots/telemetry.png" width="1440" height="900" alt="The web UI's Telemetry view: the rail with the VRAM meter, the Deployments with Start and Stop, the unit outside vesta with its Pin and Free the GPU, beside the VRAM chart with its readouts, the speed and first-token charts and the recent requests" loading="lazy" decoding="async"></a></figure>
+<figure class="vesta-shot"><a href="/docs/shots/telemetry.png"><img class="shot" src="/docs/shots/telemetry.png" width="1440" height="900" alt="The web UI's Telemetry view: the rail with the VRAM meter, the Deployments with Start and Stop, the unit outside vesta with its Pin and Free the GPU, beside the chart of how busy the GPU was over the day and which model for, its readings and who used it" loading="lazy" decoding="async"></a></figure>
 
 When something else holds the cards, the rail says so above the models in an amber banner, and Start waits: "GPU held
 by vesta free" after Free the GPU, "Card kept for" a pinned unit, and "GPU held by" the name of a Berth claim, such as a

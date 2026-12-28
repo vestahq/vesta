@@ -112,6 +112,31 @@ func uiRoutes(mux *http.ServeMux, d Deps) {
 		}
 		httpjson.Write(w, http.StatusOK, seriesReply{Window: name, Series: s})
 	})
+	mux.HandleFunc("GET /activity", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		to := time.Now()
+		var from time.Time
+		if q.Has("window") {
+			_, span, _, err := windowOf(r)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err)
+				return
+			}
+			from = to.Add(-span)
+		} else {
+			var err error
+			if from, to, err = rangeOf(r); err != nil {
+				writeError(w, http.StatusBadRequest, err)
+				return
+			}
+		}
+		a, err := d.Store.Activity(d.Host.Name, from, to, q.Get("client"), d.Live.List())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		httpjson.Write(w, http.StatusOK, a)
+	})
 	mux.HandleFunc("GET /events", func(w http.ResponseWriter, r *http.Request) {
 		_, span, _, err := windowOf(r)
 		if err != nil {
@@ -155,6 +180,21 @@ func uiRoutes(mux *http.ServeMux, d Deps) {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
+		if q.Has("from") || q.Has("to") {
+			from, to, err := rangeOf(r)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err)
+				return
+			}
+			rs, err := d.Store.Served(d.Host.Name, telemetry.ServedFilter{From: from, To: to, Client: q.Get("client"),
+				Deployment: q.Get("deployment"), Before: before}, limit)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err)
+				return
+			}
+			httpjson.Write(w, http.StatusOK, rs)
+			return
+		}
 		rs, err := d.Store.Requests(d.Host.Name, limit, before)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err)
@@ -164,7 +204,19 @@ func uiRoutes(mux *http.ServeMux, d Deps) {
 	})
 }
 
-// windowRequestCap bounds GET /requests?window=: the speed charts' answers, newest first.
+// rangeOf parses ?from= and ?to=, Unix seconds with from before to and at most telemetry.MaxActivitySpan apart.
+func rangeOf(r *http.Request) (from, to time.Time, err error) {
+	q := r.URL.Query()
+	f, err1 := strconv.ParseInt(q.Get("from"), 10, 64)
+	t, err2 := strconv.ParseInt(q.Get("to"), 10, 64)
+	if err1 != nil || err2 != nil || f < 0 || t <= f || t-f > int64(telemetry.MaxActivitySpan/time.Second) {
+		return time.Time{}, time.Time{}, fmt.Errorf("from and to must be Unix seconds, from before to, at most %d days apart",
+			telemetry.MaxActivitySpan/(24*time.Hour))
+	}
+	return time.Unix(f, 0), time.Unix(t, 0), nil
+}
+
+// windowRequestCap bounds GET /requests?window=, newest first.
 const windowRequestCap = 5000
 
 // windowOf parses ?window=: the name, the span it covers, and its Series step. A missing or unknown window is an error.

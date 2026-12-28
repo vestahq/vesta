@@ -94,11 +94,13 @@ func Build(a Adapters) (Handlers, error) {
 	room := func() fit.Report { return fit.Rooms(a.Host, machine, a.Catalog.Current(), a.Store) }
 	models := control.NewModelsSource(a.Host.Registry.Dirs(), room)
 	peers := peerapi.New() // one transport and one memory of down peers for the control routes and the endpoint
+	live := &telemetry.Live{}
 	cdeps := control.Deps{
 		Host:     a.Host,
 		Catalog:  a.Catalog,
 		Manager:  a.Manager,
 		Store:    a.Store,
+		Live:     live,
 		Keys:     a.Keys,
 		Fleet:    a.Fleet,
 		Peers:    peers,
@@ -146,6 +148,7 @@ func Build(a Adapters) (Handlers, error) {
 		Manager:     a.Manager,
 		Keys:        a.Keys,
 		Store:       a.Store,
+		Live:        live,
 		Fleet:       a.Fleet,
 		Peers:       peers,
 		Speeds:      a.Store,

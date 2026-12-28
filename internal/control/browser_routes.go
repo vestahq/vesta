@@ -6,6 +6,7 @@ var browserRoutes = map[string]bool{
 	"GET /status":           true,
 	"GET /ps":               true,
 	"GET /series":           true,
+	"GET /activity":         true,
 	"GET /events":           true,
 	"GET /requests":         true,
 	"GET /stream":           true,

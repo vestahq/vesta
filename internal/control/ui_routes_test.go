@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -304,5 +305,66 @@ func TestRequestsRouteWindow(t *testing.T) {
 		if err := json.Unmarshal(rr.Body.Bytes(), &rs); err != nil || rr.Code != http.StatusOK || len(rs) != want {
 			t.Fatalf("/requests%s = %d, %d rows, want %d", q, rr.Code, len(rs), want)
 		}
+	}
+}
+
+// GET /activity answers for a window or a range, counts the requests in flight, and GET /requests?from=&to= lists what
+// ran in the same range.
+func TestActivityRouteAndTheRequestsOfARange(t *testing.T) {
+	d := newUIDeps(t)
+	d.Live = &telemetry.Live{}
+	now := time.Now()
+	const dep = "inkling-2-mini.basalt.256k"
+	for i := range 60 {
+		if err := d.Store.AddSample(telemetry.Sample{At: now.Add(time.Duration(i-60) * time.Second), Host: "test", Deployment: dep, UtilPct: 50}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, client := range []string{"deck", "omp"} {
+		if err := d.Store.AddRequest(telemetry.Request{At: now.Add(-50 * time.Second), Host: "test", Deployment: dep, Recipe: uiIDBasalt,
+			Client: client, API: "chat", Status: 200, Outcome: "ok", DurationMS: 5000}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer d.Live.Begin(telemetry.InFlight{At: now.Add(-20 * time.Second), Client: "pi", Deployment: dep})()
+	h := Handler(d)
+	span := func(from, to time.Duration) string {
+		return fmt.Sprintf("from=%d&to=%d", now.Add(from).Unix(), now.Add(to).Unix())
+	}
+	for _, q := range []string{"window=1h", "window=7d", span(-5*time.Minute, time.Minute)} {
+		rr := do(h, http.MethodGet, "/activity?"+q, "")
+		var a telemetry.Activity
+		if err := json.Unmarshal(rr.Body.Bytes(), &a); err != nil || rr.Code != http.StatusOK {
+			t.Fatalf("/activity?%s = %d (%v); body %s", q, rr.Code, err, rr.Body.String())
+		}
+		if len(a.T) < 2 || len(a.Load) != len(a.T) || len(a.Users) != 3 || len(a.Models) != 1 || a.Models[0].Answers != 2 {
+			t.Fatalf("/activity?%s: %d buckets, users %+v, models %+v", q, len(a.T), a.Users, a.Models)
+		}
+		for _, u := range a.Users {
+			if (u.Running == 1) != (u.Client == "pi") {
+				t.Fatalf("/activity?%s: %+v, want only pi in flight", q, u)
+			}
+		}
+	}
+	for _, q := range []string{"", "?window=2h", "?from=1", "?from=20&to=10", "?from=x&to=y", "?from=0&to=99999999"} {
+		if rr := do(h, http.MethodGet, "/activity"+q, ""); rr.Code != http.StatusBadRequest {
+			t.Errorf("/activity%s = %d, want 400", q, rr.Code)
+		}
+	}
+
+	for q, want := range map[string]int{
+		span(-46*time.Second, 0):                   2, // both were still running then
+		span(-46*time.Second, 0) + "&client=omp":   1,
+		span(-46*time.Second, 0) + "&deployment=x": 0,
+		span(-30*time.Second, 0):                   0,
+	} {
+		rr := do(h, http.MethodGet, "/requests?limit=5&"+q, "")
+		var rs []telemetry.StoredRequest
+		if err := json.Unmarshal(rr.Body.Bytes(), &rs); err != nil || rr.Code != http.StatusOK || len(rs) != want {
+			t.Errorf("/requests?%s = %d, %d rows, want %d", q, rr.Code, len(rs), want)
+		}
+	}
+	if rr := do(h, http.MethodGet, "/requests?from=20", ""); rr.Code != http.StatusBadRequest {
+		t.Errorf("/requests?from=20 = %d, want 400", rr.Code)
 	}
 }

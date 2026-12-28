@@ -73,6 +73,7 @@ type Deps struct {
 	Manager     Manager
 	Keys        Keys
 	Store       Recorder
+	Live        *telemetry.Live   // told of each request while an engine serves it; nil keeps none
 	Fleet       Fleet             // peers to forward to; nil means none
 	Speeds      Speeds            // serves /v1/vesta/measured to peers; nil answers 404
 	Room        func() fit.Report // what this Host says of its recipes: room verdict and install state; nil sends none

@@ -124,11 +124,13 @@ export async function around(page, selectors, pad = 16) {
  * the page, and what to keep (a clip rectangle, or nothing for the viewport).
  */
 export const shots = {
-  // Web UI: the Telemetry view with a model running and charts with data.
+  // Web UI: the Telemetry view with a model running and a day of use on the charts.
   telemetry: {
+    server: "week",
     async run(page) {
+      await page.click('[data-win="24h"]');
       await startModel(page, "inkling");
-      await page.locator("#vram-chart canvas").waitFor({ timeout: 15_000 });
+      await page.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15_000 });
       await settle(page, 3000);
     },
     after: (page) => stopModel(page, "inkling"),
@@ -194,15 +196,12 @@ export const shots = {
   },
   // Join a Fleet: the Fleet view, every Host's telemetry together.
   fleet: {
+    server: "week",
     async run(page) {
       await page.goto(new URL("/ui/#host=fleet", page.url()).href);
       await page.locator("#host").getByText(/Fleet/).waitFor({ timeout: 15_000 });
-      await page.locator('[data-fv="dev-peer"] canvas').first().waitFor({ timeout: 15_000 });
+      await page.locator('[data-ah="dev-peer"] canvas').first().waitFor({ timeout: 15_000 });
       await settle(page, 2500);
-    },
-    after: async (page) => {
-      await page.goto(new URL("/ui/", page.url()).href);
-      await page.locator("#vram-chart canvas").waitFor({ timeout: 15_000 });
     },
   },
   // Pools: the Pools view, the scenario bar above each Pool drawn as a graph of where a request goes, and who sends to them.
@@ -215,7 +214,7 @@ export const shots = {
     },
     after: async (page) => {
       await page.click('[data-view="telemetry"]');
-      await page.locator("#vram-chart canvas").waitFor({ timeout: 15_000 });
+      await page.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15_000 });
     },
   },
   // Pools: a recent request replayed on the Pool: the graph lights the path it takes now and Then vs now sets it against the record.
@@ -353,6 +352,7 @@ async function capture(names) {
     // The claim server's fake game takes the cards 15 s after boot and keeps them for 10 minutes.
     if (needs.has("main")) servers.main = await devserver(bin, base);
     if (needs.has("empty")) servers.empty = await devserver(bin, base + 40, ["-fixture", "empty"]);
+    if (needs.has("week")) servers.week = await devserver(bin, base + 60, ["-week"]);
     if (needs.has("unusable")) servers.unusable = await devserver(bin, base + 80, ["-gpu", "unusable"]);
     if (needs.has("claim")) servers.claim = await devserver(bin, base + 50, ["-claim-at", "15s", "-claim-for", "10m"]);
     const pages = {};
@@ -362,7 +362,7 @@ async function capture(names) {
       page.on("dialog", (d) => d.accept());
       await page.goto(srv.url);
       await page.locator("#app-view").waitFor({ state: "visible", timeout: 15_000 });
-      await page.locator("#vram-chart canvas").waitFor({ timeout: 15_000 });
+      await page.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15_000 });
       pages[name] = page;
     }
     mkdirSync(shotsDir, { recursive: true });

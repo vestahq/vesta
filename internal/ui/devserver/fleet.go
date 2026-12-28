@@ -95,6 +95,13 @@ func devPeer(ctx context.Context, dir string, cat *cookbook.Live, selfURL, selfT
 	if err != nil {
 		return "", "", err
 	}
+	if *week {
+		const stem = "glimmer-9b.fake.128k"
+		if err := seedWeek(st, time.Now(), weekHost{name: peerHost, total: 24 * gib, clients: []string{"omp", "peer-" + host + "/omp"},
+			models: []weekModel{{stem, peerCard + "/" + stem, 8 * gib, 131}}}); err != nil {
+			return "", "", err
+		}
+	}
 	if err := seedPeer(st, time.Now()); err != nil {
 		return "", "", err
 	}
