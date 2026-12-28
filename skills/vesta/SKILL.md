@@ -1,6 +1,6 @@
 ---
 name: vesta
-description: Drive the vesta CLI, the control plane for local AI models on the user's own GPU Hosts. Use it when a task is about what model is running or holding the GPU, starting, stopping or installing a model, whether a model fits a Host, why a start failed, a Fleet of Hosts, or whether a coding agent is configured to call the local endpoint.
+description: Drive the vesta CLI, the control plane for local AI models on the user's own GPU Hosts. Use it when a task is about installing Vesta on a machine, what model is running or holding the GPU, starting, stopping or installing a model, whether a model fits a Host, why a start failed, a Fleet of Hosts, or whether a coding agent is configured to call the local endpoint.
 ---
 
 # Driving vesta
@@ -8,7 +8,11 @@ description: Drive the vesta CLI, the control plane for local AI models on the u
 `vesta` is the command line of Vesta: one `vesta serve` daemon per Host runs inference engines on the Host's GPUs
 (Deployments), serves an OpenAI- and Anthropic-compatible endpoint on port 7700, and keeps the record of what ran and how
 fast. A Fleet is Hosts registered with each other; any Host's endpoint serves every Host's models. Most commands talk to
-the local daemon through a unix socket. Docs: https://getvesta.app/docs/.
+the local daemon through a unix socket. Docs: https://getvesta.app/docs/ (as Markdown: https://getvesta.app/docs/llms.txt).
+
+**Installing Vesta** or setting up a new Host is a procedure of its own: follow
+https://getvesta.app/docs/start/install-with-an-agent.md step by step (what to ask the user, `vesta init --yes`, the
+checks, the fixes). The rules below are for a Host that already runs.
 
 ## Ground rules
 
@@ -37,7 +41,7 @@ the local daemon through a unix socket. Docs: https://getvesta.app/docs/.
 - Exit status: `0` success; `1` the command ran and failed, or a check found errors (`doctor`, `cookbook check`,
   `clients check`) or `prove` failed a gate; `2` a command-line mistake (the message names the usage of that command only).
 - Errors go to stderr, one reason and then the next step as a command to run. Follow that step rather than guessing.
-- `no vesta serve answers on .../control.sock` means the daemon is down; the CLI cannot start it. The error names the next step: `vesta service install` the first time, else `vesta service status` and `vesta doctor`. Tell the user; do not install a service unasked.
+- `no vesta serve answers on .../control.sock` means the daemon is down; the CLI cannot start it. The error names the next step: `vesta service install` the first time (without systemd, `vesta serve` started by hand), else `vesta service status` and `vesta doctor`. Tell the user; do not install a service unasked.
 - Commands that follow a long operation (`up`, `install`) wait; Ctrl-C stops waiting, not the load. Set a generous
   timeout (a cold start can take minutes: `ready_timeout` defaults to 15 minutes).
 - Model names: `up`, `fit`, `install`, `prove` and `publish` take an **alias** (`inkling`) or a full **recipe id**

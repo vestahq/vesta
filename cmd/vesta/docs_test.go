@@ -113,47 +113,49 @@ func TestCLIReferenceListsWhatTakesJSONAndHost(t *testing.T) {
 	}
 }
 
-// Every `vesta COMMAND --flag` the agent skill shows is a command and a flag vesta has, so the skill cannot teach an
-// agent something that does not exist.
-func TestAgentSkillNamesOnlyRealCommandsAndFlags(t *testing.T) {
-	b, err := os.ReadFile("../../skills/vesta/SKILL.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+// Every `vesta COMMAND --flag` the agent skill and the page that has an agent install Vesta show, in inline code or as a
+// command line, is a command and a flag vesta has, so neither can teach an agent something that does not exist.
+func TestAgentSkillAndInstallPageNameOnlyRealCommandsAndFlags(t *testing.T) {
 	global := map[string]bool{"--json": true, "--host": true, "--help": true}
-	span := regexp.MustCompile("`(vesta [^`]+)`|^(vesta .*)$")
-	seen := 0
-	for _, line := range strings.Split(string(b), "\n") {
-		for _, m := range span.FindAllStringSubmatch(strings.TrimSpace(line), -1) {
-			text := m[1] + m[2]
-			if i := strings.Index(text, " #"); i >= 0 {
-				text = text[:i]
-			}
-			words := strings.Fields(text)
-			if len(words) < 2 || !regexp.MustCompile(`^[a-z]+$`).MatchString(words[1]) {
-				continue
-			}
-			name := words[1]
-			if name == "help" {
-				continue
-			}
-			if _, ok := commands[name]; !ok {
-				t.Errorf("SKILL.md shows %q: vesta has no command %q", text, name)
-				continue
-			}
-			seen++
-			known := map[string]bool{}
-			for _, g := range flagGroups(name, "", true) {
-				g.fs.VisitAll(func(f *flag.Flag) { known["--"+f.Name] = true })
-			}
-			for _, w := range words[2:] {
-				if flagName, _, _ := strings.Cut(w, "="); strings.HasPrefix(flagName, "--") && !known[flagName] && !global[flagName] {
-					t.Errorf("SKILL.md shows %q: vesta %s has no flag %s", text, name, flagName)
+	span := regexp.MustCompile("`(vesta [^`]+)`|(?:^|&& |nohup )(vesta [^`&|;<>]*)")
+	for file, least := range map[string]int{"skills/vesta/SKILL.md": 20, "docs-site/src/content/docs/start/install-with-an-agent.md": 15} {
+		b, err := os.ReadFile("../../" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := 0
+		for _, line := range strings.Split(string(b), "\n") {
+			for _, m := range span.FindAllStringSubmatch(strings.TrimSpace(line), -1) {
+				text := m[1] + m[2]
+				if i := strings.Index(text, " #"); i >= 0 {
+					text = text[:i]
+				}
+				words := strings.Fields(text)
+				if len(words) < 2 || !regexp.MustCompile(`^[a-z]+$`).MatchString(words[1]) {
+					continue
+				}
+				name := words[1]
+				if name == "help" {
+					continue
+				}
+				if _, ok := commands[name]; !ok {
+					t.Errorf("%s shows %q: vesta has no command %q", file, text, name)
+					continue
+				}
+				seen++
+				known := map[string]bool{}
+				for _, g := range flagGroups(name, "", true) {
+					g.fs.VisitAll(func(f *flag.Flag) { known["--"+f.Name] = true })
+				}
+				for _, w := range words[2:] {
+					if flagName, _, _ := strings.Cut(w, "="); strings.HasPrefix(flagName, "--") && !known[flagName] && !global[flagName] {
+						t.Errorf("%s shows %q: vesta %s has no flag %s", file, text, name, flagName)
+					}
 				}
 			}
 		}
-	}
-	if seen < 20 {
-		t.Errorf("found only %d vesta commands in SKILL.md; the test no longer reads it", seen)
+		if seen < least {
+			t.Errorf("found only %d vesta commands in %s; the test no longer reads it", seen, file)
+		}
 	}
 }

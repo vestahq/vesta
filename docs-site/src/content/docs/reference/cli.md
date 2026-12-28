@@ -39,7 +39,7 @@ With `--host`, the commands an error tells you to run carry it too (`vesta insta
 | `2` | a mistake on the command line: the reason, then the usage and flags of that command only, on stderr |
 
 Errors go to stderr: the reason first, then the next step as a command to run. A command that needs the daemon and
-finds none says `no vesta serve answers on …/control.sock` and names the next step: `vesta service install` the first time, else `vesta service status` and `vesta doctor`. A daemon older than the CLI says which route it lacks:
+finds none says `no vesta serve answers on …/control.sock` and names the next step: `vesta service install` the first time (on a machine without systemd, `vesta serve` started by hand), else `vesta service status` and `vesta doctor`. A daemon older than the CLI says which route it lacks:
 restart it.
 
 ### Names a command takes
@@ -359,7 +359,7 @@ prints the command that starts the Harness with Vesta. HARNESS is `omp`, `claude
 | `hermes`, then `/model custom:vesta:ALIAS` | Hermes Agent |
 
 ALIAS is the Cookbook's default alias, else its first. Flags: `--all` connects all six; `--test` sends one request to
-ALIAS with each connected Harness's own key and prints the answer, which starts the model when it is not running;
+ALIAS with each connected Harness's own key and prints the answer (a model that only thought shows its reasoning), which starts the model when it is not running;
 `--force` writes the config of a Harness that is not on `PATH`, which is otherwise skipped with its install link.
 `connect other` makes a key-only Client named `other` and prints the base URL, the key file and a `curl` that uses it.
 

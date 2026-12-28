@@ -2,7 +2,7 @@
 title: "FAQ"
 description: "Short answers: Docker, Windows, AMD and Intel GPUs, what Vesta stores, and what it does not do."
 sidebar:
-  order: 6
+  order: 7
 editUrl: false
 ---
 The [requirements table](/docs/start/quick-start/) is the one statement of what Vesta runs on. The questions below are

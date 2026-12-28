@@ -84,4 +84,10 @@ case $out in
 *) check "installs to VESTA_BIN_DIR" "$out" ;;
 esac
 
+out=$(in_container good 'INSTALL_DIR=/opt/bin sh /install.sh 2>&1; echo "exit $?"; ls -A ~/.local/bin /opt/bin 2>&1') || true
+case $out in
+*"INSTALL_DIR is not read here; set VESTA_BIN_DIR=/opt/bin"*"exit 1"*) check "refuses INSTALL_DIR, installing nothing" "$(printf %s "$out" | grep -q 'vesta$' && echo "$out" || echo ok)" ;;
+*) check "refuses INSTALL_DIR, installing nothing" "$out" ;;
+esac
+
 [ "$fail" = 0 ] && echo "installtest: all green" || { echo "installtest: failed"; exit 1; }

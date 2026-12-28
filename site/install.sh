@@ -7,7 +7,8 @@
 # checksums.txt (sha256) before it installs anything, and never uses sudo. Run it again to upgrade.
 #
 #   VESTA_VERSION   a tag to install instead of the latest, such as v0.1.0
-#   VESTA_BIN_DIR   where to put vesta instead of ~/.local/bin
+#   VESTA_BIN_DIR   where to put vesta instead of ~/.local/bin (the only variable that moves it: INSTALL_DIR and BIN_DIR,
+#                   which other installers read, stop this one before it writes anything)
 #
 # Supported: linux/amd64, linux/arm64 and darwin/arm64 (Apple silicon). Needs curl or wget, tar, and sha256sum or shasum.
 # VESTA_BASE_URL (a directory holding the archive and checksums.txt) replaces the GitHub download, for a mirror or a test.
@@ -67,6 +68,11 @@ main() {
 	*) die "no vesta release for $os/$arch; supported: linux/amd64, linux/arm64 and darwin/arm64 (Apple silicon)" ;;
 	esac
 
+	# Another installer's variable is a guess at this one's: going on would put vesta in ~/.local/bin, over the one there.
+	for v in INSTALL_DIR BIN_DIR; do
+		eval "val=\${$v:-}"
+		[ -z "$val" ] || [ -n "${VESTA_BIN_DIR:-}" ] || die "$v is not read here; set VESTA_BIN_DIR=$val to install there (nothing was installed)"
+	done
 	if [ -n "${VESTA_BIN_DIR:-}" ]; then
 		bindir=$VESTA_BIN_DIR
 	else

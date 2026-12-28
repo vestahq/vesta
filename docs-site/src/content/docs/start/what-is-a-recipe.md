@@ -2,7 +2,7 @@
 title: "What is a Recipe"
 description: "A Recipe, the Cookbook and the Registry in one page: where a model's start-up knowledge lives and who owns it."
 sidebar:
-  order: 3
+  order: 4
 editUrl: false
 ---
 A model does not start itself. Something has to know which weights to load, which engine runs them, with which settings,

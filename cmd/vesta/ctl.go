@@ -65,7 +65,7 @@ func call(method, path string, body, out any) error {
 			return interruptedError{method, route}
 		}
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
-			return fmt.Errorf("no vesta serve answers on %s. First time: vesta service install. Otherwise: vesta service status shows whether it runs, and vesta doctor says why it does not", sock)
+			return fmt.Errorf("no vesta serve answers on %s. First time: vesta service install (on a machine without systemd, start vesta serve yourself). Otherwise: vesta service status shows whether it runs, and vesta doctor says why it does not", sock)
 		}
 		return fmt.Errorf("control socket %s: %w", sock, err)
 	}
