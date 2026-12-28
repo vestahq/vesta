@@ -98,12 +98,21 @@ func (h Harness) omp() string {
 
 // RunAttempt does one Attempt at x: a shallow clone of the Exercise's parent commit in a new temp directory (the repo's
 // later history and the reference diff are not in it), omp with a HOME and agent directory of their own, the caps and
-// the network rule of h. It returns the candidate's changes as a diff. The directory is deleted whatever happens, and
-// so is the process group the Harness started. A cancelled ctx ends the Attempt with StopCancelled.
+// the network rule of h, in a jail that shows it that directory and its toolchains and none of the owner's files. It
+// returns the candidate's changes as a diff. The directory is deleted whatever happens, and so is the process group
+// the Harness started. A cancelled ctx ends the Attempt with StopCancelled. A Host that cannot jail it refuses with
+// ErrNoJail.
 func RunAttempt(ctx context.Context, x Exercise, number int, h Harness) (Attempt, error) {
 	a := Attempt{Exercise: x.ID, Number: number, Model: h.Model, Mode: h.Mode, Files: []string{}}
 	if !ValidMode(h.Mode) {
 		return a, fmt.Errorf("unknown Harness mode %q", h.Mode)
+	}
+	if err := jailReady(); err != nil {
+		return a, err
+	}
+	src, err := source(ctx, x.Repo, x.Parent)
+	if err != nil {
+		return a, fmt.Errorf("exercise %s: %w", x.ID, err)
 	}
 	root, err := os.MkdirTemp("", "vesta-attempt-*")
 	if err != nil {
@@ -111,7 +120,7 @@ func RunAttempt(ctx context.Context, x Exercise, number int, h Harness) (Attempt
 	}
 	defer os.RemoveAll(root)
 	work := filepath.Join(root, "work")
-	if err := shallowClone(ctx, x.Repo.Path, x.Parent, work); err != nil {
+	if err := shallowClone(ctx, src, x.Parent, work); err != nil {
 		return a, err
 	}
 	base := h.BaseURL
@@ -127,7 +136,12 @@ func RunAttempt(ctx context.Context, x Exercise, number int, h Harness) (Attempt
 	if err != nil {
 		return a, err
 	}
-	if err := runSetup(ctx, work, env, x.Setup); err != nil {
+	omp := h.omp()
+	if p, err := exec.LookPath(omp); err == nil {
+		omp, _ = filepath.Abs(p)
+	}
+	j := newJail(root, omp, env, secretsOf(x, src))
+	if err := runSetup(ctx, j, work, env, x.Setup); err != nil {
 		return a, err
 	}
 	wall, turns := h.Wall, h.Turns
@@ -141,10 +155,11 @@ func RunAttempt(ctx context.Context, x Exercise, number int, h Harness) (Attempt
 
 	rctx, cancel := context.WithTimeout(ctx, wall)
 	defer cancel()
-	cmd := exec.Command(h.omp(), "-p", "--mode", "json", "--no-session", "--no-title", "--no-extensions", "--offline",
-		"--model", "vesta-exam/"+h.Model, x.Instructions)
-	cmd.Dir = work
-	cmd.Env = env
+	cmd, err := j.command(context.Background(), work, env, omp, "-p", "--mode", "json", "--no-session", "--no-title", "--no-extensions",
+		"--offline", "--model", "vesta-exam/"+h.Model, x.Instructions)
+	if err != nil {
+		return a, err
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -249,17 +264,18 @@ func shallowClone(ctx context.Context, repo, commit, dir string) error {
 // SetupTimeout is how long an Exercise's setup command may run.
 const SetupTimeout = 5 * time.Minute
 
-// runSetup runs an Exercise's setup command with sh -c in dir, in env: what the tree needs and git does not hold
-// (installed dependencies). Its error says how it failed and its last output.
-func runSetup(ctx context.Context, dir string, env []string, command string) error {
+// runSetup runs an Exercise's setup command with sh -c in dir, in env and in j: what the tree needs and git does not
+// hold (installed dependencies). Its error says how it failed and its last output.
+func runSetup(ctx context.Context, j jail, dir string, env []string, command string) error {
 	if command == "" {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, SetupTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", "-c", command)
-	cmd.Dir = dir
-	cmd.Env = env
+	cmd, err := j.command(ctx, dir, env, "sh", "-c", command)
+	if err != nil {
+		return err
+	}
 	cmd.WaitDelay = 5 * time.Second
 	var out tail
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -272,14 +288,16 @@ func runSetup(ctx context.Context, dir string, env []string, command string) err
 	return nil
 }
 
-// environment writes the isolated HOME and omp agent directory under root and returns the Harness's environment: the
-// user's own is not passed on, only PATH and what a toolchain needs to find itself.
+// environment writes the isolated HOME, TMPDIR and omp agent directory under root and returns the Harness's
+// environment: the user's own is not passed on, only PATH and what a toolchain needs to find itself.
 func (h Harness) environment(root, base string) ([]string, error) {
-	home, agent := filepath.Join(root, "home"), filepath.Join(root, "agent")
-	for _, d := range []string{home, agent} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			return nil, err
-		}
+	agent := filepath.Join(root, "agent")
+	env, err := baseEnv(root)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(agent, 0o755); err != nil {
+		return nil, err
 	}
 	key, err := os.ReadFile(h.KeyFile)
 	if err != nil {
@@ -306,7 +324,7 @@ func (h Harness) environment(root, base string) ([]string, error) {
 	if err := os.WriteFile(filepath.Join(agent, "models.yml"), b, 0o600); err != nil {
 		return nil, err
 	}
-	env := append(baseEnv(home), "PI_CODING_AGENT_DIR="+agent)
+	env = append(env, "PI_CODING_AGENT_DIR="+agent)
 	if !h.Network {
 		u, err := url.Parse(base)
 		if err != nil {
@@ -318,9 +336,15 @@ func (h Harness) environment(root, base string) ([]string, error) {
 }
 
 // baseEnv is the environment of a process of the Exam that runs a repo's code: the user's own is not passed on, only
-// PATH and what a toolchain needs to find itself. HOME is home.
-func baseEnv(home string) []string {
-	env := []string{"HOME=" + home, "CI=1", "TMPDIR=" + os.TempDir(),
+// PATH and what a toolchain needs to find itself. HOME and TMPDIR are new directories under root, which it makes.
+func baseEnv(root string) ([]string, error) {
+	home, tmp := filepath.Join(root, "home"), filepath.Join(root, "tmp")
+	for _, d := range []string{home, tmp} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return nil, err
+		}
+	}
+	env := []string{"HOME=" + home, "CI=1", "TMPDIR=" + tmp,
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0",
 		"PATH=" + os.Getenv("PATH")}
 	for _, k := range []string{"GOROOT", "GOTOOLCHAIN", "LANG", "TERM"} {
@@ -343,7 +367,7 @@ func baseEnv(home string) []string {
 	} else if c, err := os.UserCacheDir(); err == nil {
 		env = append(env, "GOCACHE="+filepath.Join(c, "go-build"))
 	}
-	return env
+	return env, nil
 }
 
 // denyNetwork points every proxy variable at a closed port and exempts host (and loopback), and turns the package

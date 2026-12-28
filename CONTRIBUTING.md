@@ -10,8 +10,9 @@ made; use those words in code, commit messages and issues.
 
 ## Build
 
-You need Linux, Go (the version in `go.mod`) and Node 22 or later (24 in CI). NVIDIA cards, Berth and Docker are only
-needed to run models on a real Host, never to build or test.
+You need Linux, Go (the version in `go.mod`), Node 22 or later (24 in CI) and bubblewrap (`bwrap`, the jail the Exam's
+tests run Attempts in; on Ubuntu 23.10 and later also see [Exams](https://getvesta.app/docs/guides/exams/#isolation)).
+NVIDIA cards, Berth and Docker are only needed to run models on a real Host, never to build or test.
 
     go build -o ~/.local/bin/vesta ./cmd/vesta
     go test ./...

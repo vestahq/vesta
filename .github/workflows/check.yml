@@ -28,6 +28,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # The Exam's tests run Attempts in a bubblewrap jail (ADR 0024); Ubuntu's AppArmor keeps bwrap from making the
+      # user namespace it needs unless the restriction is lifted.
+      - name: Install bubblewrap and let it make user namespaces
+        run: |
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: scripts/check.sh
 
   ui:

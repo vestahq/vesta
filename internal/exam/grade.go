@@ -189,27 +189,43 @@ func reviewOf(g Grade, why string) Review {
 
 // RunCheck runs x's check on what the Attempt left: a shallow clone of the Exercise's parent, the diff applied except
 // for the files the merge's tests own (the Attempt's changes to them are dropped, so it cannot write a test that
-// passes), then the merge's test files, then the command, in the environment of the Harness with the network denied. It
-// returns whether it passed; a diff that does not apply, a failing check and a check over its time are results, not
-// errors. The clone is deleted whatever happens.
+// passes), then the merge's test files, then the command, in the environment and the jail of the Harness with the
+// network denied. It returns whether it passed; a diff that does not apply, a failing check and a check over its time
+// are results, not errors. The clone is deleted whatever happens. A Host that cannot jail it refuses with ErrNoJail.
 func RunCheck(ctx context.Context, x Exercise, diff string, timeout time.Duration) (CheckResult, error) {
 	if x.Check == nil {
 		return CheckResult{}, fmt.Errorf("exercise %s has no check", x.ID)
+	}
+	if err := jailReady(); err != nil {
+		return CheckResult{}, err
+	}
+	src, err := source(ctx, x.Repo, x.Parent)
+	if err != nil {
+		if ctx.Err() != nil {
+			return CheckResult{}, ctx.Err()
+		}
+		return CheckResult{}, fmt.Errorf("exercise %s: %w", x.ID, err)
 	}
 	root, err := os.MkdirTemp("", "vesta-grade-*")
 	if err != nil {
 		return CheckResult{}, err
 	}
 	defer os.RemoveAll(root)
-	work, home := filepath.Join(root, "work"), filepath.Join(root, "home")
-	if err := os.MkdirAll(home, 0o755); err != nil {
+	work := filepath.Join(root, "work")
+	if err := shallowClone(ctx, src, x.Parent, work); err != nil {
+		if ctx.Err() != nil {
+			return CheckResult{}, ctx.Err()
+		}
 		return CheckResult{}, err
 	}
-	if err := shallowClone(ctx, x.Repo.Path, x.Parent, work); err != nil {
+	env, err := baseEnv(root)
+	if err != nil {
 		return CheckResult{}, err
 	}
-	env := denyNetwork(baseEnv(home), "127.0.0.1")
-	if err := runSetup(ctx, work, env, x.Setup); err != nil {
+	env = denyNetwork(env, "127.0.0.1")
+	// The check runs the candidate's code, so it is jailed like the Attempt was.
+	j := newJail(root, "", env, secretsOf(x, src))
+	if err := runSetup(ctx, j, work, env, x.Setup); err != nil {
 		if ctx.Err() != nil {
 			return CheckResult{}, ctx.Err()
 		}
@@ -228,9 +244,10 @@ func RunCheck(ctx context.Context, x Exercise, diff string, timeout time.Duratio
 	}
 	rctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.Command("sh", "-c", x.Check.Command)
-	cmd.Dir = work
-	cmd.Env = env
+	cmd, err := j.command(context.Background(), work, env, "sh", "-c", x.Check.Command)
+	if err != nil {
+		return CheckResult{}, err
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var out tail
 	cmd.Stdout, cmd.Stderr = &out, &out
