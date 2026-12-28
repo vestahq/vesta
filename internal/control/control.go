@@ -60,6 +60,7 @@ type Deps struct {
 	// Version is the running vesta's version, as GET /hosts tells vesta host ls; "" when unknown.
 	Version  string
 	Store    *telemetry.Store
+	Live     *telemetry.Live // the requests in flight, which GET /activity counts; nil means none are known
 	Stopping <-chan struct{} // closed on daemon shutdown; ends open streams
 	Pairing  *pairing.Codes  // issues browser pairing codes for POST /ui/pair
 
