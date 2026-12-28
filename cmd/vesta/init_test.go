@@ -418,7 +418,8 @@ func macFixture(t *testing.T) *initFixture {
 		}
 		return "", nil
 	}
-	f.env.getRegistry = func(_ context.Context, dir string, _ bool) error {
+	f.env.getRegistry = func(_ context.Context, repo registryRepo, _ bool) error {
+		dir := repo.dir()
 		f.registry++
 		for id, body := range map[string]string{
 			"apple-m6-16gb": `{"id":"apple-m6-16gb","name":"Apple M6","vendor":"apple","backend":"metal","vram_gb":16,"match":{"names":["applem6"]}}`,
