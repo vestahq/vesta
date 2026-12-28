@@ -57,6 +57,86 @@ async function pickHost(page, name) {
 
 const browser = await chromium.launch({ executablePath: chromeFile });
 
+// charts drives the Telemetry charts of one Host: what they say, the crosshair through all of them, a pick that lists
+// its requests, a zoom by dragging, a Client alone, the events of a marker, and the way back from each, with the mouse
+// and the keyboard.
+async function charts(p) {
+  const root = p.locator("#act-host");
+  const text = (sel) => root.locator(sel).first().textContent();
+  const slider = (sel = ".ah-chart") => root.locator(sel).evaluate((el) => ({ now: Number(el.getAttribute("aria-valuenow")), max: Number(el.getAttribute("aria-valuemax")), text: el.getAttribute("aria-valuetext") }));
+  const table = () => p.evaluate(() => ({ head: document.getElementById("req-h").textContent, line: document.getElementById("req-drill").hidden ? "" : document.getElementById("req-drill").textContent, rows: document.querySelectorAll("#req-rows tr").length }));
+  const settled = () => p.waitForFunction(() => !/Reading/.test(document.querySelector("#act-host .act-bar").textContent) && !document.querySelector('#act-host [aria-busy="true"]'), null, { timeout: 10000 });
+  check(/^At work \d+% of the time: .* asked for .* of that\./.test(await text(".ah-say")), `the GPU chart answers its question in words (${await text(".ah-say")})`);
+  const names = await root.locator(".ah-users .au-name").allTextContents();
+  check(names.includes("dev-browser") && (names.includes("Outside Vesta") || (await root.locator("[data-more]").count()) > 0), `it lists who used the GPU (${names.join(", ")})`);
+
+  // The keyboard: the arrows move the crosshair, the tooltip and every chart's readings.
+  await root.locator(".ah-chart").focus();
+  await p.keyboard.press("ArrowLeft");
+  await p.keyboard.press("ArrowLeft");
+  const moved = await slider();
+  check(moved.max > 30 && moved.now === moved.max - 2 && /load \d+%|no samples/.test(moved.text), `the arrow keys walk the bars, each said in words (${moved.text})`);
+  check(!(await root.locator(".ah-body .tip").isHidden()) && (await text(".ah-when")) !== "Now", "the tooltip and the readings follow");
+  check(/then$/.test(await text('[data-trend="tps"] .tile-t')), "and so do the readings of the other charts");
+  await p.waitForTimeout(4500);
+  check((await slider()).text === moved.text, "a focused chart keeps its place while samples arrive");
+  await p.keyboard.press("Enter");
+  await settled();
+  let t = await table();
+  check(t.head === "Requests behind the charts" && t.line.includes(moved.text.split(":").slice(0, 3).join(":")), `Enter lists the requests of the bar (${t.line})`);
+  await p.keyboard.press("Shift+ArrowLeft");
+  await settled();
+  check(/2 min/.test(await text(".act-range")), `Shift and an arrow take in the next bar (${await text(".act-range")})`);
+  await p.keyboard.press("Escape");
+  check((await table()).head === "Recent requests", "Escape brings the newest requests back");
+  await p.keyboard.press("Tab");
+  check((await root.locator(".ah-body .tip").isHidden()) && (await text(".ah-when")) === "Now", "leaving the chart takes its crosshair away");
+
+  // The mouse: a press picks a bar, a drag zooms, and one button goes back.
+  const box = await root.locator(".ah-chart .u-over").boundingBox();
+  const at = (f) => [box.x + box.width * f, box.y + box.height / 2];
+  await p.mouse.click(...at(0.7));
+  await settled();
+  t = await table();
+  check(t.rows > 0 && /\d+ requests?/.test(t.line) && (await text(".ah-users h3")) === "Who used it then", `a press on a bar lists who used it and its requests (${t.line})`);
+  await p.mouse.click(...at(0.7));
+  check((await table()).head === "Recent requests", "a second press lets it go");
+  await p.mouse.move(...at(0.55));
+  await p.mouse.down();
+  await p.mouse.move(...at(0.65), { steps: 4 });
+  await p.mouse.move(...at(0.8), { steps: 4 });
+  await p.mouse.up();
+  await settled();
+  check((await text(".act-range")).startsWith("Zoomed to") && /Each bar is (10|15|30) s/.test(await text(".act-about")), `a drag zooms in, with finer bars (${await text(".act-range")}; ${await text(".act-about")})`);
+  await root.locator(".act-reset").click();
+  await settled();
+  check((await root.locator(".act-hint").count()) === 1 && /Each bar is 1 min/.test(await text(".act-about")), "Back to 1 h zooms out");
+
+  // A Client alone: the rest of the load fades, the trends and the table are its own.
+  const answers = () => text('[data-trend="tps"] [data-iso-model="inkling"] .tile-t');
+  const all = await answers();
+  const client = root.locator('[data-iso-client="dev-browser"]');
+  await client.click();
+  await settled();
+  await p.waitForFunction((was) => document.querySelector('#act-host [data-trend="tps"] [data-iso-model="inkling"] .tile-t').textContent !== was, all, { timeout: 5000 }).catch(() => {});
+  t = await table();
+  const clients = await p.locator("#req-rows .c-client").allTextContents();
+  check((await client.getAttribute("aria-pressed")) === "true" && (await answers()) !== all && clients.length > 0 && clients.every((c) => c === "dev-browser"),
+    `a Client alone has its own trends and requests (${all} / ${await answers()}; ${t.line})`);
+  await root.locator('[data-drop="client"]').click();
+  await settled();
+
+  // The metric and the events.
+  await root.locator('[data-metric="vram"]').click();
+  check((await text(".act-about")).startsWith("Memory held, not work"), "the memory reading shows the memory instead");
+  await root.locator('[data-metric="load"]').click();
+  const mark = root.locator(".ev-mark").last();
+  await mark.click();
+  check((await root.locator(".ah-events li").count()) > 0 && (await root.locator('.ev-mark[aria-expanded="true"]').count()) === 1, "a marker opens into its events");
+  await root.locator('.ev-mark[aria-expanded="true"]').click();
+  check(await root.locator(".ah-events").isHidden(), "and closes again");
+}
+
 // getStarted checks the Get started card of the empty fixture and drives its one button: the four steps with the first
 // one done, the suggestion, the command to copy; Install and start follows the install, starts the model, and the card
 // goes away with the first request the model answers.
@@ -84,10 +164,10 @@ async function getStarted(p, shot) {
   check(await card.isHidden(), "empty: the card stays away after a reload");
 }
 
-// noGPU checks the nogpu fixture's Telemetry: no memory meter, no Free the GPU, no VRAM chart, a note instead, and the
+// noGPU checks the nogpu fixture's Telemetry: no memory meter, no Free the GPU, no GPU chart, a note instead, and the
 // Get started card saying what stops the Host; Dismiss removes it for good.
 async function noGPU(p, shot) {
-  for (const id of ["#meter-panel", "#free-wrap", "#vram-panel", "#rail-vram"]) {
+  for (const id of ["#meter-panel", "#free-wrap", "#act-host .act-gpu", "#rail-vram"]) {
     check(await p.locator(id).isHidden(), `nogpu: ${id} is not shown on a Host without a GPU`);
   }
   check(((await p.textContent("#host-kind")) ?? "").includes("This Host has no GPU"), "nogpu: the rail says the Host has no GPU");
@@ -133,7 +213,7 @@ async function firstRun(kind, url) {
     check((await p.locator("article.model:not(.unit)").count()) === 3, `${kind}: the rail lists the Host's three models`);
     check(await p.locator("#getstarted").isHidden(), `${kind}: a Host that has served requests shows no Get started card`);
   }
-  if (kind !== "nogpu") await p.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
+  if (kind !== "nogpu") await p.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15000 });
   if (kind === "empty") await getStarted(p, shot);
   if (kind === "nogpu") await noGPU(p, shot);
   await shot("telemetry-deck-dark");
@@ -225,16 +305,15 @@ async function macRun(url) {
   });
   await p.goto(url);
   await p.locator("#app-view").waitFor({ state: "visible", timeout: 15000 });
-  await p.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
+  await p.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15000 });
   await p.waitForFunction(() => document.getElementById("meter-val").textContent.includes("GiB"), null, { timeout: 15000 });
   check((await p.textContent("#meter-k")) === "GPU memory now", `mac: the meter is GPU memory (got "${await p.textContent("#meter-k")}")`);
-  check((await p.textContent("#vram-h")).startsWith("GPU memory over time"), "mac: the chart's heading says GPU memory");
+  check((await p.textContent('#act-host [data-metric="vram"]')).startsWith("GPU memory"), "mac: the chart's memory reading says GPU memory");
   check(((await p.textContent("#rail-vram")) ?? "").startsWith("GPU memory"), "mac: the rail's summary says GPU memory");
   const locked = p.locator("#bar-locked");
   const tip = (await locked.getAttribute("title")) ?? "";
   check(tip.includes("21.3 GiB of the 32.0 GiB") && tip.includes("iogpu.wired_limit_mb"), `mac: the locked segment names the limit and the sysctl (got "${tip}")`);
   check((await p.textContent("#meter-legend")).includes("not GPU-addressable"), "mac: the legend names the locked segment");
-  check((await p.textContent("#vram-ro")).includes("RAM (shared)"), "mac: the readout draws RAM as the same pool");
   await p.screenshot({ path: path.join(outDir, "mac-telemetry-deck-dark.png"), fullPage: true });
   await ctx.close();
 }
@@ -329,52 +408,20 @@ try {
   check((await page.textContent("#host"))?.includes("dev"), "header shows host dev");
   check(await page.locator("#hostnote").isHidden(), "a Fleet of several Hosts has no add-a-Host line");
 
-  await page.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
-  for (const id of ["vram-chart", "tps-chart", "ttft-chart"]) {
-    check((await page.locator(`#${id} canvas`).count()) > 0, `chart #${id} renders`);
+  await page.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15000 });
+  for (const sel of [".ah-chart", '[data-trend="tps"] .chart', '[data-trend="ttft"] .chart']) {
+    check((await page.locator(`#act-host ${sel} canvas`).count()) > 0, `chart ${sel} renders`);
   }
   check((await page.locator("article.model:not(.unit)").count()) === 3, "all three model cards render");
 
-  // The VRAM chart has a text alternative and a keyboard: the arrow keys move along the samples, Enter pins the readout.
-  check((await page.getAttribute("#vram-chart", "role")) === "slider" && (await page.getAttribute("#vram-chart", "aria-label")) === "VRAM over time",
-    "the VRAM chart is a slider with a fixed name");
-  check(/\d+ samples from .* Latest .* GiB used; peak/.test((await page.textContent("#vram-summary")) ?? "") &&
-    ((await page.getAttribute("#vram-chart", "aria-describedby")) ?? "").split(" ").includes("vram-summary"),
-    "the VRAM chart's description says what it shows");
-  check((await page.locator("#vram-events li").count()) > 0, "the VRAM chart lists its events as text");
-  await page.focus("#vram-chart");
-  await page.keyboard.press("ArrowLeft");
-  await page.keyboard.press("ArrowLeft");
-  check((await page.textContent("#vram-when")) !== "Latest" && !(await page.locator("#vram-tip").isHidden()),
-    "the arrow keys move the readout and the tooltip along the VRAM chart");
-  {
-    const slider = () => page.evaluate(() => {
-      const el = document.getElementById("vram-chart");
-      return { now: Number(el.getAttribute("aria-valuenow")), max: Number(el.getAttribute("aria-valuemax")), min: el.getAttribute("aria-valuemin"), text: el.getAttribute("aria-valuetext") };
-    });
-    const moved = await slider();
-    check(moved.min === "0" && moved.max > 2 && moved.now === moved.max - 2 && moved.text.includes("GiB used"),
-      `the VRAM slider says the sample it moved to (${JSON.stringify(moved)})`);
-    const label = await page.getAttribute("#vram-chart", "aria-label");
-    await page.waitForTimeout(4500);
-    check((await page.getAttribute("#vram-chart", "aria-label")) === label && (await page.getAttribute("#vram-chart", "aria-valuetext")) === moved.text,
-      "the focused VRAM chart keeps its name and value while samples arrive");
-  }
-  await page.keyboard.press("Enter");
-  check(await page.locator("#vram-reset").isVisible() && (await page.getAttribute("#vram-chart", "aria-valuetext")).startsWith("Pinned"), "Enter pins the VRAM chart's readout");
-  await page.keyboard.press("Escape");
-  check(await page.locator("#vram-reset").isHidden(), "Escape lifts the pin");
-  await page.keyboard.press("Tab");
-  check(await page.locator("#vram-tip").isHidden(), "leaving the chart takes its tooltip away");
+  await charts(page);
 
-  // First-load sizing: the charts were built while the app view was hidden; the ResizeObserver must have grown them
-  // to their container. Measured before any screenshot or window resize could trigger a resize.
-  await page.waitForTimeout(300);
+  // First-load sizing: the charts are built once the app view is shown, and fill their container.
   const widths = await page.evaluate(() => {
-    const box = document.getElementById("vram-chart");
+    const box = document.querySelector("#act-host .ah-chart");
     return { box: box.clientWidth, canvas: box.querySelector("canvas").getBoundingClientRect().width };
   });
-  check(Math.abs(widths.box - widths.canvas) <= 2, `VRAM chart fills its container on first load (${widths.canvas}/${widths.box})`);
+  check(Math.abs(widths.box - widths.canvas) <= 2, `the GPU chart fills its container on first load (${widths.canvas}/${widths.box})`);
 
   const table = await page.evaluate(() => {
     const wrap = document.querySelector(".table-wrap");
@@ -627,7 +674,7 @@ try {
   await page.locator("[data-clear-filter]").click();
   check((await page.locator("#mlist .prow").count()) === 6, "the filter narrows the list and Clear filter restores it");
   await page.click('[data-view="telemetry"]');
-  await page.locator("#vram-chart canvas").waitFor({ timeout: 10000 });
+  await page.locator("#act-host .ah-chart canvas").waitFor({ timeout: 10000 });
   check(true, "back on Telemetry, the charts are there");
 
   // Navigation: Back and Forward walk the views, the Models selection and sort and the Host; the title names the view;
@@ -726,7 +773,7 @@ try {
   await page.locator("#view-message").getByText("dev-down did not answer").waitFor({ timeout: 15000 });
   check(await page.locator("#view-telemetry").isHidden(), "an unreachable peer shows its panel instead of the views");
   await page.locator("#view-message").getByRole("button", { name: "Back to dev" }).click();
-  await page.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
+  await page.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15000 });
   check(await page.locator("#view-message").isHidden(), "Back to dev returns to this Host");
   await pickHost(page, "dev-old");
   await page.locator("#view-message").getByText("dev-old runs an older vesta").waitFor({ timeout: 15000 });
@@ -736,33 +783,36 @@ try {
   await pickHost(page, "fleet");
   await page.locator("#host").getByText("Fleet · 4 Hosts").waitFor({ timeout: 15000 });
   check((await page.evaluate(() => location.hash)) === "#host=fleet", "the URL says Fleet");
-  await page.locator('[data-fv="dev-peer"] canvas').first().waitFor({ timeout: 15000 });
-  check((await page.locator('[data-fv="dev"] canvas').count()) > 0, "dev and dev-peer each have a VRAM chart");
-  check((await page.locator('[data-fv="dev-down"] .fv-down').textContent()).includes("dev-down did not answer"),
+  await page.locator('[data-ah="dev-peer"] canvas').first().waitFor({ timeout: 15000 });
+  check((await page.locator('[data-ah="dev"] canvas').count()) > 0, "dev and dev-peer each have a GPU chart");
+  check((await page.locator('[data-ah="dev-down"] .ah-down').textContent()).includes("dev-down did not answer"),
     "a peer that does not answer says so in its block");
   {
-    const old = await page.locator('[data-fv="dev-old"] .fv-down').textContent();
+    const old = await page.locator('[data-ah="dev-old"] .ah-down').textContent();
     check(old.includes("Older vesta") && old.includes("Update vesta on dev-old"), "an older peer says so in its block");
   }
-  check(await page.locator("#fs-notice").isVisible(), "the merged charts say which Hosts they leave out");
+  check((await page.textContent('[data-ah="dev-down"] .ah-down')).includes("The charts leave it out"), "and that the charts leave it out");
   // dev answers a request every few seconds while a model runs, so dev-peer's rows may be past the first page.
   for (let i = 0; i < 6 && (await page.locator("#fr-rows .c-host .chip", { hasText: "dev-peer" }).count()) === 0 && (await page.locator("#fr-more").isVisible()); i++) {
     await page.click("#fr-more");
   }
   check((await page.locator("#fr-rows .c-host .chip", { hasText: "dev-peer" }).count()) > 0 &&
     (await page.locator("#fr-rows .c-host .chip", { hasText: /^dev$/ }).count()) > 0, "the table merges both Hosts' requests");
-  check((await page.getAttribute('[data-fv="dev"] .fv-chart', "role")) === "slider" &&
-    /\d+ samples from/.test((await page.textContent('[data-fv="dev"] .fv-summary')) ?? ""), "a Host's VRAM chart is a slider that says what it shows");
-  await page.focus('[data-fv="dev"] .fv-chart');
+  await page.focus('[data-ah="dev"] .ah-chart');
   await page.keyboard.press("ArrowLeft");
-  check((await page.textContent("#fv-when")) !== "Latest", "the arrow keys move every Host's readout along a Fleet VRAM chart");
-  await page.keyboard.press("Enter");
-  check(await page.locator("#fv-reset").isVisible(), "Enter pins the Fleet readouts");
-  await page.keyboard.press("Escape");
-  check(await page.locator("#fv-reset").isHidden(), "Escape lifts the Fleet pin");
-  check((await page.locator("#fs-shapes").textContent()).includes("dev-peer"), "the speed charts name the Host shapes");
+  {
+    const whens = await page.locator("#act-fleet .ah-when:visible").allTextContents();
+    check(whens.length === 2 && whens[0] === whens[1] && whens[0] !== "Now", `one crosshair runs through every Host's chart (${whens.join(" / ")})`);
+  }
+  await page.keyboard.press("Tab");
+  await page.click('[data-iso-host="dev-peer"]');
+  await page.waitForFunction(() => /See|No requests/.test(document.querySelector("#act-fleet .act-bar").textContent), null, { timeout: 10000 });
+  check((await page.locator('[data-ah="dev"]').isHidden()) && (await page.locator("#fr-rows .c-host .chip", { hasText: /^dev$/ }).count()) === 0 &&
+    (await page.locator("#fr-rows tr").count()) > 0, "a Host alone hides the others and lists its requests only");
+  await page.click("#act-fleet .act-reset");
+  check(await page.locator('[data-ah="dev"]').isVisible(), "Show all brings them back");
   await page.click('[data-win="24h"]');
-  await page.locator('[data-fv="dev-peer"] canvas').first().waitFor({ timeout: 15000 });
+  await page.locator('[data-ah="dev-peer"] canvas').first().waitFor({ timeout: 15000 });
   check((await page.locator("#fr-rows tr").count()) > 0, "the 24 h window reloads every Host");
   await page.click('[data-win="1h"]');
   // The rail repaints every second; the keyboard focus on a Show button must survive it.
@@ -775,7 +825,7 @@ try {
   check(true, "Show on a Fleet card opens that Host");
 
   await pickHost(page, "dev");
-  await page.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
+  await page.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15000 });
 
   // Pools: each Pool as a graph of where a request goes (request, members in order, answer) from POST /pools/explain, what
   // every check says of a member in its popover, and who sends to it; the Pool chip of a request in Recent requests opens
@@ -921,7 +971,7 @@ try {
 
     // Fleet: one stream per Host, none while hidden, all back when shown.
     await p.goto(base + "#host=fleet");
-    await p.locator("#fs-tps canvas").waitFor({ timeout: 15000 });
+    await p.locator("#act-fleet [data-trend=tps] canvas").waitFor({ timeout: 15000 });
     await p.waitForFunction(() => window.__es.filter((e) => e.readyState === 1).length > 1, null, { timeout: 15000 }).catch(() => {});
     await p.waitForTimeout(500);
     const hosts = await open();
@@ -943,7 +993,7 @@ try {
     let p = await ctx.newPage();
     p.on("pageerror", (e) => pageErrors.push(String(e)));
     await p.goto(base);
-    await p.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
+    await p.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15000 });
     const xs = [await sideX(p)];
     for (const view of ["models", "roles"]) {
       await p.click(`[data-view="${view}"]`);
@@ -965,15 +1015,15 @@ try {
     p = await ctx.newPage();
     p.on("pageerror", (e) => pageErrors.push(String(e)));
     await p.goto(base);
-    await p.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
+    await p.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15000 });
     await p.click("#rail-toggle");
     const phone = await p.evaluate(() => ({
       bar: Math.round(document.querySelector(".topbar").getBoundingClientRect().height),
-      win: Boolean(document.getElementById("win").closest(".panel-head")?.querySelector("#vram-h")),
+      win: Boolean(document.getElementById("win").closest(".panel-head")?.querySelector(".act-h")),
       cards: [...document.querySelectorAll("article.model:not(.unit).idle")].map((c) => ({ h: Math.round(c.getBoundingClientRect().height), foot: c.querySelector(".model-foot") !== null, why: c.querySelector(".reason") !== null, start: c.querySelector(".model-head button[data-act=up]") !== null })),
     }));
     check(phone.bar <= 64, `the phone's top bar is one row (${phone.bar} px)`);
-    check(phone.win, "on a phone the window picker is in the VRAM card's head");
+    check(phone.win, "on a phone the window picker is in the first chart's head");
     check(phone.cards.length === 3 && phone.cards.every((c) => (c.why || c.h <= 120) && !c.foot && c.start), `stopped cards are compact, with Start in the head row (${JSON.stringify(phone.cards)})`);
     await p.click('[data-win="24h"]');
     check((await p.locator('[data-win="24h"]').getAttribute("aria-pressed")) === "true", "the window picker works from the card's head");
@@ -1029,7 +1079,7 @@ try {
       const p = await ctx.newPage();
       p.on("pageerror", (e) => pageErrors.push(String(e)));
       await p.goto(base);
-      await p.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
+      await p.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15000 });
       await p.click('[data-view="pools"]');
       await p.waitForFunction(() => document.querySelectorAll("#view-pools .pg").length === 3, null, { timeout: 15000 });
       await p.waitForTimeout(800);
@@ -1372,10 +1422,10 @@ try {
       check(tags.join() === "failed,missing,passed,reference" && (await p.locator(".roles-table .exam").count()) === 1,
         `${s.name}: the Role an Exam covers shows each Pool member's status, and no other Role does (got ${tags.join()})`);
     } else if (s.hash === "#host=fleet") {
-      await p.locator("#fs-tps canvas").waitFor({ timeout: 15000 });
+      await p.locator("#act-fleet [data-trend=tps] canvas").waitFor({ timeout: 15000 });
       await p.waitForTimeout(500);
     } else {
-      await p.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
+      await p.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15000 });
       if (!s.hash) {
         // Recent requests: the id is in every row's title; only the phone layout writes it out, under the numbers.
         const rid = await p.evaluate(() => {
@@ -1400,7 +1450,7 @@ try {
     const p = await ctx.newPage();
     p.on("pageerror", (e) => pageErrors.push(String(e)));
     await p.goto(base);
-    await p.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
+    await p.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15000 });
     const theme = () => p.evaluate(() => document.documentElement.dataset.theme);
     check((await theme()) === "dark", "Auto shows dark under a dark OS");
     await p.emulateMedia({ colorScheme: "light" });
@@ -1545,15 +1595,15 @@ try {
     // A window read that answers late is not drawn over the Host or window picked since.
     {
       const p = await newPage();
-      const gib = async () => /of ([\d.]+) GiB/.exec((await p.textContent("#vram-summary")) ?? "")?.[1];
+      const gib = async () => /\/ ([\d.]+) GiB/.exec((await p.textContent('#act-host [data-metric="vram"]')) ?? "")?.[1];
       await p.goto(base);
-      await p.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
+      await p.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15000 });
       const own = await gib();
-      await slow(p, /\/ui\/api\/series\?window=24h/, 3000);
+      await slow(p, /\/ui\/api\/activity\?window=24h/, 3000);
       await p.click('button[data-win="24h"]');
       await pickHost(p, "dev-peer");
       await p.locator("#host").getByText("via dev").waitFor({ timeout: 15000 });
-      await p.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
+      await p.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15000 });
       await sleep(500);
       const peer = await gib();
       check(peer && peer !== own, `the fake peer's VRAM differs from this Host's (${peer} / ${own} GiB)`);
@@ -1563,11 +1613,11 @@ try {
     }
     {
       const p = await newPage();
-      const samples = async () => Number(/(\d+) samples/.exec((await p.textContent("#vram-summary")) ?? "")?.[1]);
+      const step = async () => (await p.textContent("#act-host .act-about")) ?? "";
       await p.goto(base);
-      await p.locator("#vram-chart canvas").waitFor({ timeout: 15000 });
+      await p.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15000 });
       let late = false;
-      await p.route(/\/ui\/api\/series\?window=7d/, async (route) => {
+      await p.route(/\/ui\/api\/activity\?window=7d/, async (route) => {
         await sleep(3000);
         await route.continue().catch(() => {});
         late = true;
@@ -1576,10 +1626,10 @@ try {
       await p.click('button[data-win="24h"]');
       await p.waitForFunction(() => document.querySelector('button[data-win="24h"]').getAttribute("aria-pressed") === "true");
       await sleep(1500);
-      const picked = await samples(); // the 24h window's: 7d has far fewer, at its coarser step
+      const picked = await step(); // the 24h window's bars are 15 min, 7d's two hours
       while (!late) await sleep(100);
       await sleep(700);
-      check(picked > 20 && (await samples()) >= picked, `a 7d reply that comes after 24h was picked is not drawn (${picked} samples, then ${await samples()})`);
+      check(picked.includes("15 min") && (await step()) === picked, `a 7d reply that comes after 24h was picked is not drawn (${picked}, then ${await step()})`);
       await p.close();
     }
 

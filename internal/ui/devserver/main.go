@@ -211,6 +211,8 @@ var (
 	claimFor = flag.Duration("claim-for", 20*time.Second, "how long a fake claim holds the cards")
 	berth    = flag.String("berth", "ok", "state of berthd: ok or down (the Host-level \"Berth is stopped\" banner, until its Start button is pressed)")
 	foreign  = flag.Bool("foreign", false, "another application holds card memory that grew over the day (a leaking desktop shell): the rail warns, naming the holders")
+	week     = flag.Bool("week", false, "fill the week before the last hour too, on this Host and dev-peer, for the 24 h and 7 d charts")
+	db       = flag.String("db", "", "a copy of a telemetry database to start from instead of the made-up history; its rows' host must be \"dev\"")
 	gpu      = flag.String("gpu", gpuOK, "state of the cards: ok (no Sampler, as before) or unusable (a Sampler reads an nvidia-smi that fails with the driver/library version mismatch)")
 )
 
@@ -565,7 +567,17 @@ func run() error {
 		liveCat.Swap(c)
 		return nil
 	}
-	st, err := telemetry.Open(filepath.Join(config.StateDir(), "telemetry.db"))
+	dbPath := filepath.Join(config.StateDir(), "telemetry.db")
+	if *db != "" { // read once: the dev server writes to its own copy
+		b, err := os.ReadFile(*db)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(dbPath, b, 0o600); err != nil {
+			return err
+		}
+	}
+	st, err := telemetry.Open(dbPath)
 	if err != nil {
 		return err
 	}
@@ -574,7 +586,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if !firstRun(*fixture) {
+	if !firstRun(*fixture) && *db == "" {
+		if *week {
+			if err := seedWeek(st, time.Now(), weekHost{name: host, total: 32 * gib, games: true, clients: []string{"omp", "claude-code", "peer-" + peerHost + "/omp", "exam"},
+				models: []weekModel{{fakeModels[0].stem, fakeModels[0].recipeID(), fakeModels[0].vram, 72}, {fakeModels[1].stem, fakeModels[1].recipeID(), fakeModels[1].vram, 118}}}); err != nil {
+				return err
+			}
+		}
 		if err := seed(st, time.Now()); err != nil {
 			return err
 		}

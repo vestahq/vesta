@@ -32,7 +32,12 @@ func seed(st *telemetry.Store, now time.Time) error {
 		at := now.Add(off)
 		for _, m := range []fakeModel{inkling, coder} {
 			if loaded(off, m) {
-				if err := st.AddSample(sampleFor(at, m, i)); err != nil {
+				x := sampleFor(at, m, i)
+				// The requests below come every 30 s to inkling and every 60 s to coder-3d; the card rests between them.
+				if every := map[string]int{inkling.alias: 3, coder.alias: 6}[m.alias]; i%every != 0 {
+					x.UtilPct, x.PowerW = 0, 45
+				}
+				if err := st.AddSample(x); err != nil {
 					return err
 				}
 			}
