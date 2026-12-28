@@ -58,7 +58,7 @@ try {
     page.on("dialog", (d) => d.accept());
     await page.goto(srv.url);
     await page.locator("#app-view").waitFor({ state: "visible", timeout: 15_000 });
-    await page.locator("#vram-chart canvas").waitFor({ timeout: 15_000 });
+    await page.locator("#act-host .ah-chart canvas").waitFor({ timeout: 15_000 });
     pages[server] = page;
   }
   mkdirSync(out, { recursive: true });

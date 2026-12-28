@@ -45,6 +45,10 @@ code in `*_test.go`, and so does code only a test calls. These contracts are not
 - `strictjson.Decode` reads `host.json` and the Cookbook's files and refuses unknown fields; `atomicfile` writes every
   file a reader may see half-written (holds, marks, manifests, configs); `httpjson` writes the JSON replies of every
   HTTP surface; `units` and `duration.Short` write sizes, shares and durations.
+- `telemetry`: `Activity` is what the web UI's charts draw, already in buckets, and the one place that splits a card's load
+  over the requests running at the time; `Live` holds the requests in flight, which have no record until they end. In the
+  UI, `activitydata.js` turns that reply into words and layers (pure), `activitydraw.js` draws them, `activity.js` is the
+  component the Host view and the Fleet view share.
 - `cookbook`: `cookbook/cookbooktest` builds a throwaway Cookbook for tests, `cookbook/testdata` holds the golden launch
   pins. `fit/fittest` lays out a Host's files for tests; `executor/executortest` is the contract every Executor
   adapter's tests run.
@@ -76,6 +80,8 @@ stops them; its header lists the environment it takes. To run one by hand:
 - The pair URL works once: start a fresh dev server for every run.
 - The fake engines listen on the `-addr` port plus an offset (20 ports at most), so each worktree or agent uses its own
   `-addr`, at least 20 ports from any other (150 for `scripts/uicheck.sh`).
+- `-week` fills a week of use before the last hour, for the 24 h and 7 d charts; `-db FILE` starts from a copy of a telemetry
+  database instead (set its rows' `host` to `dev` first; never point anything at the live one).
 - `-fixture full|single|empty` picks the starting state; `-claim-at` and `-claim-for` fake a claim on the cards (`-h`
   lists the flags).
 

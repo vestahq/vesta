@@ -25,13 +25,13 @@ const state = await ctx0.storageState();
 await ctx0.close();
 
 const fleetReady = async (p) => {
-  await p.locator("#fs-tps canvas").waitFor({ timeout: 20000 });
+  await p.locator("#act-fleet .ah-chart canvas").waitFor({ timeout: 20000 });
   await p.locator("#fr-rows tr").first().waitFor({ timeout: 20000 });
   await p.waitForTimeout(1200);
 };
 const screens = [
   ["fleet", "#host=fleet", fleetReady],
-  ["telemetry", "", async (p) => { await p.locator("#vram-chart canvas").waitFor({ timeout: 20000 }); await p.locator("#req-rows tr").first().waitFor({ timeout: 20000 }); await p.waitForTimeout(1200); }],
+  ["telemetry", "", async (p) => { await p.locator("#act-host .ah-chart canvas").waitFor({ timeout: 20000 }); await p.locator("#req-rows tr").first().waitFor({ timeout: 20000 }); await p.waitForTimeout(1200); }],
   ["pools", "#view=pools", async (p) => { await p.locator("#view-pools .pool").first().waitFor({ timeout: 20000 }); await p.waitForTimeout(600); }],
 ];
 for (const scheme of schemes) for (const [sz, vp] of Object.entries(sizes)) {

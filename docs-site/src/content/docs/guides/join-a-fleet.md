@@ -31,8 +31,8 @@ with the peer key from `vesta host add`; the browser only ever talks to the Host
 <figure class="vesta-shot"><a href="/docs/shots/host-switch.png"><img class="shot" src="/docs/shots/host-switch.png" width="312" height="361" alt="The Host switcher open: Fleet with 2 of 4 Hosts answering, then this Host, a peer online, a peer on an older vesta and a peer that does not answer" loading="lazy" decoding="async"></a></figure>
 
 The switcher's first entry, Fleet (`/ui/#host=fleet`), shows every Host's telemetry together: a card per Host with its
-VRAM and what runs, a VRAM chart per Host sharing one crosshair, the speed charts with every Host's answers (color is
-the model's alias, the same on every Host and in every view; shape is the Host), and the newest requests across the
+VRAM and what runs, a GPU chart per Host with who used it, the speed charts with every Host's answers, one crosshair through
+all of them (color is the model's alias, the same on every Host and in every view; shape is the Host), and the newest requests across the
 Fleet with their Host. Starting, stopping and freeing stay per Host: Show opens one. `fleet` cannot be a Host's name.
 
-<figure class="vesta-shot"><a href="/docs/shots/fleet.png"><img class="shot" src="/docs/shots/fleet.png" width="1440" height="900" alt="The Fleet view: a card per Host in the rail, with VRAM and state, and a VRAM chart per Host with its readouts" loading="lazy" decoding="async"></a></figure>
+<figure class="vesta-shot"><a href="/docs/shots/fleet.png"><img class="shot" src="/docs/shots/fleet.png" width="1440" height="900" alt="The Fleet view: a card per Host in the rail, with VRAM and state, and a chart per Host of how busy its GPU was, with who used it" loading="lazy" decoding="async"></a></figure>

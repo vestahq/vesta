@@ -346,18 +346,30 @@ Harness of `vesta connect` and `other`, `{harness, found, connected, command}`: 
 that repeats it. `served` is true once the Host has answered a request, which is when the card goes away. The daemon
 reads `doctor` and `suggest` again at most every 20 seconds. `503` when the daemon was built without it.
 
-### `GET /status`, `/series`, `/events`, `/requests`, `/stream`
+### `GET /status`, `/activity`, `/series`, `/events`, `/requests`, `/stream`
 
 The reads the web UI polls. `GET /status` is `{host, models, claims, held, sample, units, gpu_lost, gpu_unusable, berth_down, aliases, memory,
 evaluation, foreign, catalog_error}`; `foreign` is `null`, or, when card memory held by processes outside Vesta grew by 2 GiB over `window` (24 h) or kept a recipe that ran here from starting, `{held, was, grew, window, blocked, holders}`: bytes now, at the start of the window and the growth, the recipes refused for a contested card, and the three largest `{pid, name, bytes, kind, vesta}` outside Vesta's engines as `nvidia-smi` reports them; `/stream` and `GET /metrics` carry it too. `evaluation` is `true` on a CPU evaluation Host (every card in `host.json` is a CPU, as
-`vesta init --cpu` writes), which the web UI labels so. `GET /series?window=1h|24h|7d` is the hardware series at 1 s, 1 min or 5 min steps. `GET /events?window=`
+`vesta init --cpu` writes), which the web UI labels so. `GET /series?window=1h|24h|7d` is the hardware series at 1 s, 1 min or 5 min steps. `GET /activity`
+is what the web UI's charts draw: what the GPU did and who for, in at most about a hundred buckets, described below. `GET /events?window=`
 lists Deployment events with the recipe's alias. `GET /requests` lists Request records (never request content): `?limit=`
-(1 to 200, default 50) and `?before=` page back, or `?window=` takes a span instead. A Request has `"shared": true` when another
+(1 to 200, default 50) and `?before=` page back, or `?window=` takes a span instead. With `?from=` and `?to=` (Unix seconds, at most 8 days apart) it lists the requests an
+engine was serving at any point between them, also one asked earlier that was still running, and `?client=` and `?deployment=` keep one of each. A Request has `"shared": true` when another
 Deployment held the card while it ran (a [Group](/docs/guides/groups/)); `sample` in `/status` then has `"holders"` above 1 and
 `"holdings"`, the card bytes each Deployment held. `GET /stream` is a server-sent-events
 stream (`text/event-stream`, one `id:`/`event:`/`data:` frame per change) that carries the same state in pieces.
 `berth_down` is why berthd cannot be reached, `""` while it answers (and on a Host without berthd); the web UI shows it as the
 "Berth is stopped" banner.
+
+`GET /activity` takes `?window=1h|24h|7d`, or `?from=` and `?to=` in Unix seconds, and `?client=` to count one Client's answers
+in `models`. The reply has `from`, `to` and `step` (seconds) and one value per bucket start in `t`: `load`, `power_w` and `temp_c`
+(means), `vram_used` and `vram_total` (all `null` where there is no sample), `sampled` (the seconds that have samples), `held` (the card bytes of each Deployment) and
+`outside`, the part of `load` no request explains. `users` splits the rest, most first: `{client, deployment, requests, running,
+load_s, load}`, the load of each moment split evenly over the requests an engine was serving then, the ones still in flight
+included. `sampled_s`, `load_s` and `outside_s` are totals in seconds, `load_s` as seconds of full load. `models` has, per
+Deployment, `answers`, `failed`, `last_tps` and the spreads `tps` (tokens/s) and `ttft` (seconds to the first token) as `{n, low, mid, high}`:
+the median and the quartiles, overall and per bucket of `trend_t` (`tps_at`, `ttft_at`, `trend_step` seconds apart). `providers`
+adds up the calls Harnesses reported, per model.
 
 ### `POST /berth/start`
 
