@@ -36,8 +36,8 @@ vesta connect claude-code                         # or omp, opencode, pi, codex,
 ```
 
 `vesta init` asks about the card, the Cookbook and, with Tailscale, the tailnet address; `--yes` asks nothing, and
-`vesta init --dry-run` shows what it would write before it does. The **Registry** it fetches is the shared git repo of
-recipes with measured speeds; the **Cookbook** it creates is your own; **Berth** is the separate program that arbitrates
+`vesta init --dry-run` shows what it would write before it does. The **Registries** it fetches are shared git repos of
+recipes: the small Vesta Registry of tested first models, read first, and Sybil's, with measured speeds; the **Cookbook** it creates is your own; **Berth** is the separate program that arbitrates
 the cards between Deployments; a **Harness** is a coding tool such as Claude Code.
 
 When it works, the endpoint answers on `http://127.0.0.1:7700/v1` and the web UI is at `http://127.0.0.1:7700/ui/`. To

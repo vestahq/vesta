@@ -648,6 +648,9 @@ ok
 When the daemon runs, it also warns under `card memory` when processes outside Vesta hold card memory that grew by 2 GiB over
 24 hours, or that kept a model that ran here from starting, with the largest holders (process and GiB) as `nvidia-smi` reports them.
 
+It warns under `registry` when none of `host.json`'s Registries is the Vesta Registry (`vestahq/recipes`); the fix is a second
+`vesta init`, or the list entry it prints.
+
 It exits 1 only when something blocks (a `fail` line); warnings exit 0. Vesta never runs a `sudo` command for you: each
 fix is a command or a link to copy.
 
@@ -681,8 +684,12 @@ Does what [Set up a Host by hand](/docs/start/set-up-a-host-by-hand/) does, for 
 1. detects the card (`nvidia-smi` against the Registry's `match.names`, sysfs for AMD, `sysctl` for Apple Silicon);
 2. checks the prerequisites the way [`vesta doctor`](#vesta-doctor) does; a blocking one stops `init` before it writes
    anything, with doctor's text and the distro's command (`apt`, `dnf`, `pacman`, `brew`), which `init` never runs;
-3. clones the Registry (`--depth 1`) into `$XDG_DATA_HOME/vesta/registry-repo`, or downloads its tarball without `git`, and
-   sets `registry` to its `registry/` subdirectory;
+3. clones the Vesta Registry (`vestahq/recipes`, `--depth 1`) into `$XDG_DATA_HOME/vesta/recipes-repo` and Sybil's into
+   `$XDG_DATA_HOME/vesta/registry-repo`, or downloads their tarballs without `git`, and sets `registry` to the list of
+   their `registry/` subdirectories, `vesta` before `sybil`, both `upstream`. A second run on a Host whose `registry` is
+   still the one string init wrote (the directory of its own Sybil clone) turns it into that list, asking first unless
+   `--yes` (`--dry-run` shows it); a list written by hand is never changed. Sybil's recipes then read `sybil` as their
+   Source, not `registry`;
 4. creates the Cookbook (`vesta cookbook init`) in `~/vesta-cookbook`;
 5. installs Berth on Linux (`vesta berth install`); a Mac and `--cpu` use the `local` executor;
 6. writes `host.json`: the name from the hostname, the card, the Cookbook, the Registry, loopback `listen`;
@@ -746,7 +753,7 @@ vesta registry update
 ```
 
 Moves each Registry of `host.json` to its upstream's newest commit: `git pull --ff-only` for one that is a git clone (a
-clone with local commits is never merged), a fresh tarball for the one `vesta init` unpacked without `git`. Updates are
+clone with local commits is never merged), a fresh tarball for each one `vesta init` unpacked without `git` (the Vesta Registry's `recipes-repo` and Sybil's `registry-repo`). Updates are
 never automatic: the Registry is shared ([ADR 0016](/docs/adr/0016-registry-is-shared-cookbook-is-yours/)). Runs without
 the daemon; refuses `--json`.
 

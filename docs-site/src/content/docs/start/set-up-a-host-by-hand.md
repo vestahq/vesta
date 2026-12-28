@@ -23,10 +23,12 @@ the Fleet and a Host that is not your own laptop. On the new Host, in order:
    `vesta/aliases.json`) and a README that says what goes where, and makes the first commit. It refuses a directory that
    is not empty and needs no network. It sets `cookbook` in `host.json` when that file exists without one; otherwise it
    prints the line for step 5.
-4. Clone the Registry, `https://github.com/sybil-solutions/local-ai-registry`, where `vesta init` puts it:
+4. Clone the Vesta Registry, `https://github.com/vestahq/recipes`, and Sybil's, `https://github.com/sybil-solutions/local-ai-registry`,
+   where `vesta init` puts them:
+   `git clone --depth 1 https://github.com/vestahq/recipes ~/.local/share/vesta/recipes-repo` and
    `git clone --depth 1 https://github.com/sybil-solutions/local-ai-registry ~/.local/share/vesta/registry-repo`.
-   `registry` in `host.json` must be its `registry/` subdirectory (the one holding `cards/`, `engines/`, `launches/`,
-   `recipes/` and `models.json`), not the clone's root: `~/.local/share/vesta/registry-repo/registry`. Left out, it
+   `registry` in `host.json` must name each one's `registry/` subdirectory (the one holding `cards/`, `engines/`, `launches/`,
+   `recipes/` and `models.json`), not the clone's root, the Vesta Registry first (see step 5). Left out, it
    defaults to `~/.local/share/vesta/registry`, so a clone elsewhere can be linked there.
    A missing directory counts as empty: no Registry recipes load. To read more than one Registry (your own fork next
    to the default one), make `registry` a list instead (see [Several Registries](/docs/reference/settings/#several-registries)).
@@ -42,7 +44,10 @@ the Fleet and a Host that is not your own laptop. On the new Host, in order:
      "name": "myhost",
      "cards": ["rtx-4060-laptop-8gb"],
      "cookbook": "/home/me/src/vesta-cookbook",
-     "registry": "/home/me/.local/share/vesta/registry-repo/registry",
+     "registry": [
+       {"name": "vesta", "path": "/home/me/.local/share/vesta/recipes-repo/registry"},
+       {"name": "sybil", "path": "/home/me/.local/share/vesta/registry-repo/registry"}
+     ],
      "listen": ["127.0.0.1:7700"]
    }
    ```

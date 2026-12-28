@@ -45,6 +45,11 @@ func TestDoctorPrintsTheFindingsGrouped(t *testing.T) {
 	cook := fixture(t, `{"l": "basalt"}`)
 	hostCheckFake(t, "")
 	root := filepath.Dir(cook)
+	// A Host that lists the Vesta Registry, so the one warning about it does not show.
+	hp := config.DefaultPath()
+	hb, _ := os.ReadFile(hp)
+	reg := filepath.Join(root, "registry")
+	os.WriteFile(hp, bytes.Replace(hb, []byte(`"registry":"`+reg+`"`), []byte(`"registry":[{"name":"vesta","path":"`+reg+`"}]`), 1), 0o644)
 	for _, dir := range []string{"registry/cards", "lab"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)

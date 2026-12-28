@@ -75,8 +75,8 @@ type initEnv struct {
 	hostname     func() (string, error)
 	now          func() time.Time
 	sleep        func(time.Duration)
-	// getRegistry puts the Registry at the directory (git clone, or tarball without git).
-	getRegistry  func(ctx context.Context, dir string, git bool) error
+	// getRegistry puts the Registry repo at its directory (git clone, or tarball without git).
+	getRegistry  func(ctx context.Context, repo registryRepo, git bool) error
 	installBerth func(ctx context.Context, out io.Writer) error
 	service      func() (service.Spec, error)
 	// ping is nil when vesta serve answers on its control socket.
@@ -99,11 +99,11 @@ func realInitEnv() (initEnv, error) {
 		hostname: os.Hostname,
 		now:      time.Now,
 		sleep:    time.Sleep,
-		getRegistry: func(ctx context.Context, dir string, git bool) error {
+		getRegistry: func(ctx context.Context, repo registryRepo, git bool) error {
 			if git {
-				return cloneRegistry(ctx, dir)
+				return cloneRegistry(ctx, repo)
 			}
-			return fetchRegistryTarball(ctx, dir)
+			return fetchRegistryTarball(ctx, repo)
 		},
 		installBerth: func(ctx context.Context, out io.Writer) error {
 			svc, err := berth.ServiceConfigPath()
@@ -430,40 +430,56 @@ func runInitWith(ctx context.Context, o initOpts, env initEnv, out io.Writer) er
 		fmt.Fprintf(out, "note: git is not installed, so the Registry comes as a tarball and `vesta registry update` replaces it whole; for a clone: %s\n", env.pkgHint("git"))
 	}
 
-	// 3. The Registry.
-	repo := registryRepoDir()
-	regDir := registryDir(repo)
-	registrySet := hf.has("registry")
-	if !registrySet {
-		if _, err := os.Stat(filepath.Join(regDir, "cards")); err == nil {
-			act.say("the Registry is already at " + regDir)
-		} else {
-			_, gerr := env.lookPath("git")
-			how := "clone " + registryURL + " (depth 1)"
-			if gerr != nil {
-				how = "download the tarball of " + registryURL
+	// 3. The Registries: the Vesta Registry, then Sybil's (ADR 0025).
+	_, gitErr := env.lookPath("git")
+	fetchMissing := func() error {
+		for _, repo := range managedRepos() {
+			if _, err := os.Stat(filepath.Join(repo.registryPath(), "cards")); err == nil {
+				act.say("the " + repo.name + " Registry is already at " + repo.registryPath())
+				continue
 			}
-			if err := act.do(how+" into "+repo, func() error {
-				if err := os.RemoveAll(repo); err != nil {
+			how := "clone " + repo.url + " (depth 1)"
+			if gitErr != nil {
+				how = "download the tarball of " + repo.url
+			}
+			if err := act.do(how+" into "+repo.dir(), func() error {
+				if err := os.RemoveAll(repo.dir()); err != nil {
 					return err
 				}
-				return env.getRegistry(ctx, repo, gerr == nil)
+				return env.getRegistry(ctx, repo, gitErr == nil)
 			}); err != nil {
 				return err
 			}
 		}
+		return nil
 	}
-	registryPath := regDir
-	if registrySet {
-		var rs config.Registries
-		if err := json.Unmarshal(hf.members["registry"], &rs); err == nil && len(rs) > 0 {
-			registryPath = rs[0].Path
+	var newRegs config.Registries // what to write as host.json's registry, if anything
+	upgrade := false
+	regs := managedRegistries()
+	switch {
+	case !hf.has("registry"):
+		if err := fetchMissing(); err != nil {
+			return err
 		}
+		newRegs = regs
+	case isInitsOwnRegistry(hf.members["registry"]):
+		q := "host.json's registry is the one directory init wrote (Sybil's). Add the Vesta Registry before it? Sybil's recipes then read `sybil` as their Source, not `registry`."
+		if env.askYN(o, out, q, true) {
+			if err := fetchMissing(); err != nil {
+				return err
+			}
+			newRegs, upgrade = regs, true
+		} else {
+			regs = config.Registries{{Name: config.DefaultRegistryName, Path: sybilRepo.registryPath(), Role: config.RoleUpstream}}
+		}
+	default:
+		regs = nil
+		_ = json.Unmarshal(hf.members["registry"], &regs)
 	}
 
 	// 4. The card.
 	var cat *cookbook.Catalog
-	if c, err := cookbook.Load(registryPath, config.DefaultRegistryName); err == nil && len(c.Cards) > 0 {
+	if c, err := loadRegistries(regs); err == nil && len(c.Cards) > 0 {
 		cat = c
 	}
 	card := o.card
@@ -574,7 +590,9 @@ func runInitWith(ctx context.Context, o initOpts, env initEnv, out io.Writer) er
 	hf.set("name", name, o.name != "")
 	hf.set("cards", []string{card}, o.card != "" || o.cpu)
 	hf.set("cookbook", cookDir, o.cookbook != "")
-	hf.set("registry", regDir, false)
+	if newRegs != nil {
+		hf.set("registry", newRegs, upgrade)
+	}
 	hf.set("listen", listen, false)
 	if executor == config.ExecutorLocal && (o.exec != "" || o.cpu || env.goos != "darwin") {
 		hf.set("executor", config.ExecutorLocal, o.exec != "" || o.cpu)
@@ -744,4 +762,34 @@ func (s *stepper) do(desc string, fn func() error, details ...string) error {
 		return fmt.Errorf("%s: %w", desc, err)
 	}
 	return nil
+}
+
+// managedRegistries is the list `vesta init` writes: the Vesta Registry before Sybil's, both upstream, since the user
+// wrote neither and the image allowlist applies to both.
+func managedRegistries() config.Registries {
+	var rs config.Registries
+	for _, r := range managedRepos() {
+		rs = append(rs, config.Registry{Name: r.name, Path: r.registryPath(), Role: config.RoleUpstream})
+	}
+	return rs
+}
+
+// isInitsOwnRegistry reports whether raw, host.json's registry, is the string form that points at the directory of init's
+// own Sybil clone: what init wrote before it listed the Vesta Registry. A list, or any other directory, is the user's.
+func isInitsOwnRegistry(raw json.RawMessage) bool {
+	var dir string
+	return json.Unmarshal(raw, &dir) == nil && filepath.Clean(dir) == sybilRepo.registryPath()
+}
+
+// loadRegistries merges the Registries' catalogues in order, as the Host reads them, without a Cookbook.
+func loadRegistries(regs config.Registries) (*cookbook.Catalog, error) {
+	loaded := make([]*cookbook.Catalog, len(regs))
+	for i, r := range regs {
+		c, err := cookbook.Load(r.Path, r.Name)
+		if err != nil {
+			return nil, err
+		}
+		loaded[i] = c
+	}
+	return cookbook.Merge(&cookbook.Catalog{}, loaded...), nil
 }

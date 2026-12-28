@@ -80,6 +80,7 @@ func checkHost(env preflight.Env) []preflight.Finding {
 		return append([]preflight.Finding{{Level: preflight.Error, Check: "host.json", Message: err.Error(),
 			Fix: "create or fix " + config.DefaultPath()}}, preflight.Machine(ctx, config.Host{}, nil, env)...)
 	}
+	vestaMissing := registryFinding(h)
 	_, cat, err := loadMerged(h)
 	if err != nil {
 		// Without the Catalog the checks that need no Catalog still run.
@@ -92,7 +93,7 @@ func checkHost(env preflight.Env) []preflight.Finding {
 		findings = append(findings, preflight.Finding{Level: preflight.Error, Check: "cookbook", Message: fmt.Sprintf("%s, the first: %v", plural(len(errs), "problem"), errs[0]),
 			Fix: "run `vesta cookbook check` for all of them; vesta serve refuses to start with them"})
 	}
-	return findings
+	return append(findings, vestaMissing...)
 }
 
 // doctorGroups splits findings by what the reader does about them, each group in the order the checks ran.
@@ -166,4 +167,20 @@ func logPreflight(findings []preflight.Finding) {
 			slog.Error("host check", "check", f.Check, "message", f.Message, "fix", f.Fix)
 		}
 	}
+}
+
+// registryFinding warns when no Registry of h is the Vesta Registry (ADR 0025): the one named vesta, or the one in
+// `vesta init`'s own clone of it.
+func registryFinding(h config.Host) []preflight.Finding {
+	for _, r := range h.Registry {
+		if r.Name == vestaRepo.name {
+			return nil
+		}
+		if repo, ok := repoOf(r.Path); ok && repo == vestaRepo {
+			return nil
+		}
+	}
+	return []preflight.Finding{{Level: preflight.Warn, Check: "registry", Message: "the Vesta Registry (tested first models) is not among host.json's registries",
+		Fix: "run `vesta init` again, which adds it to a host.json whose registry is the one directory it wrote; or add " +
+			`{"name": "vesta", "path": "` + vestaRepo.registryPath() + `"} before Sybil's in the registry list`}}
 }

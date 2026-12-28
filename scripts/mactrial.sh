@@ -163,6 +163,7 @@ sock_path() { printf '%s' "$T/state/vesta/control.sock"; }
 settings_set() { # KEY VALUE
 	local f=$T/settings tmp
 	tmp=$(mktemp "$T/tmp/settings.XXXXXX")
+	# shellcheck disable=SC2015
 	{ [ -f "$f" ] && grep -v "^$1=" "$f" || true; } >"$tmp"
 	printf '%s=%q\n' "$1" "$2" >>"$tmp"
 	mv "$tmp" "$f"
@@ -345,6 +346,7 @@ cmd_setup() {
 	done
 	[ -n "$token" ] || die "refusing to set up without the uninstall checklist: run '$0 checklist', read it, and pass its token with --ack-checklist"
 	[ "$token" = "$(checklist_token)" ] || die "--ack-checklist $token is not this checklist's token ($(checklist_token)): run '$0 checklist'"
+# shellcheck disable=SC2015
 	[ -n "$vesta_bin" ] && [ -n "$cookbook" ] && [ -n "$model" ] || die "setup needs --vesta, --cookbook and --model"
 	require_platform
 	[ -f "$vesta_bin" ] || die "no such file: $vesta_bin"
@@ -972,6 +974,7 @@ step8() {
 		*) die "step 8: unknown option $1" ;;
 		esac
 	done
+# shellcheck disable=SC2015
 	[ -n "$home" ] && [ -n "$home_name" ] && [ -n "$alias" ] || die "step 8 needs --home SSH-TARGET --home-name NAME --alias MODEL (the home Host's name in its Fleet, and a model that answers there)"
 	case "$TS_MODE" in app | userspace) ;; *) die "--ts-mode is app or userspace" ;; esac
 	printf '%s' "$home" | grep -Eq '^[A-Za-z0-9._@:-]+$' || die "--home $home is not a plain ssh target"

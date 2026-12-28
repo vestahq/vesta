@@ -22,7 +22,7 @@ Vesta installs no package and uses no `sudo`, so removing it is removing the fil
 | Where | What | Remove it when |
 |---|---|---|
 | `~/.config/vesta/` | `host.json`, the Clients' keys, the Harness settings files `vesta connect` wrote | you will not use Vesta again |
-| `~/.local/share/vesta/` | The Registry clone, the engines, the audition files | you will not use Vesta again |
+| `~/.local/share/vesta/` | The Registry clones (`recipes-repo`, `registry-repo`), the engines, the audition files | you will not use Vesta again |
 | `~/.local/state/vesta/` | Telemetry (`telemetry.db`), the control socket, the run directories, the Keeps, and on a Mac the service's log (`serve.log`) | you do not need the history of what ran and how fast |
 | The store (`~/.local/share/vesta/store`, or `store` in `host.json`) | The weights Vesta fetched, 20 to 140 GiB a model | you want the disk back: this is the big one |
 | Your Cookbook (`~/vesta-cookbook` by default) | Your git repo: recipes, Drafts, aliases, Pools, Plans (on a Mac, the Apple starter `vesta init` wrote) | never, unless you are done with it: it is yours, and uninstalling never touches it |
