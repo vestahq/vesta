@@ -71,7 +71,8 @@ func newInitFixture(t *testing.T, stdin string) *initFixture {
 		hostname: func() (string, error) { return "Alpaca.local", nil },
 		now:      time.Now,
 		sleep:    func(time.Duration) {},
-		getRegistry: func(_ context.Context, dir string, _ bool) error {
+		getRegistry: func(_ context.Context, repo registryRepo, _ bool) error {
+			dir := repo.dir()
 			f.registry++
 			card := `{"id":"rtx-4060-laptop-8gb","name":"RTX 4060 Laptop","vendor":"nvidia","backend":"nvidia","vram_gb":8,"match":{"names":["RTX 4060 Laptop"]}}`
 			small := `{"id":"rtx-3050-4gb","name":"RTX 3050","vendor":"nvidia","backend":"nvidia","vram_gb":4}`
@@ -138,8 +139,10 @@ func TestInitWritesAHostAndAnotherRunChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	if h.Name != "alpaca" || len(h.Cards) != 1 || h.Cards[0] != "rtx-4060-laptop-8gb" ||
-		h.Cookbook != filepath.Join(f.home, "vesta-cookbook") || len(h.Registry) != 1 ||
-		h.Registry[0].Path != filepath.Join(f.home, ".local", "share", "vesta", "registry-repo", "registry") ||
+		h.Cookbook != filepath.Join(f.home, "vesta-cookbook") || len(h.Registry) != 2 ||
+		h.Registry[0].Name != "vesta" || h.Registry[0].Path != filepath.Join(f.home, ".local", "share", "vesta", "recipes-repo", "registry") ||
+		h.Registry[1].Name != "sybil" || h.Registry[1].Path != filepath.Join(f.home, ".local", "share", "vesta", "registry-repo", "registry") ||
+		h.Registry[0].Role != config.RoleUpstream || h.Registry[1].Role != config.RoleUpstream ||
 		len(h.Listen) != 1 || h.Listen[0] != "127.0.0.1:7700" || h.Berth.Bin != filepath.Join(f.home, ".local", "bin", "berth") {
 		t.Errorf("host.json = %+v", h)
 	}
@@ -169,7 +172,7 @@ func TestInitWritesAHostAndAnotherRunChangesNothing(t *testing.T) {
 	if _, err := os.Stat(config.DefaultPath() + ".bak"); err == nil {
 		t.Error("a second run made a host.json.bak")
 	}
-	if f.registry != regs {
+	if f.registry != regs || f.registry != 2 {
 		t.Error("a second run fetched the Registry again")
 	}
 	if strings.Contains(out2, "restart") {
@@ -222,7 +225,8 @@ func TestInitStopsOnABlockingProblemBeforeWriting(t *testing.T) {
 func TestInitCPUWritesTheLocalExecutorAndCPUCard(t *testing.T) {
 	f := newInitFixture(t, "")
 	f.env.pre.NvidiaGPUs = func(context.Context) ([]preflight.GPU, error) { return nil, nil }
-	f.env.getRegistry = func(_ context.Context, dir string, _ bool) error {
+	f.env.getRegistry = func(_ context.Context, repo registryRepo, _ bool) error {
+		dir := repo.dir()
 		p := filepath.Join(dir, "registry", "cards", "cpu", cpuCard+".json")
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		return os.WriteFile(p, []byte(`{"id":"`+cpuCard+`","name":"x86-64 AVX2 CPU","vendor":"cpu","backend":"cpu","vram_gb":0}`), 0o644)

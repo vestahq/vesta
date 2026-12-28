@@ -21,8 +21,8 @@ _Avoid_: hub, upstream catalog
 **Vesta Registry**:
 The small Registry the Vesta project keeps (`vestahq/recipes`): one tested first model per Machine class, with the card
 files, engine profiles and launches it needs, in Sybil's format so a recipe moves either way unchanged. A Host reads it
-after the Cookbook and before Sybil's Registry, and ADR 0025 says what qualifies a recipe for it. It is being set up:
-until `vesta init` fetches it, a Host reads Sybil's Registry only.
+after the Cookbook and before Sybil's Registry, and ADR 0025 says what qualifies a recipe for it. `vesta init` fetches it beside
+Sybil's and lists it first; a second run adds it to a `host.json` whose `registry` is still the one directory init wrote.
 _Avoid_: official catalog, starter pack, the recipes repo
 
 **Machine class**:

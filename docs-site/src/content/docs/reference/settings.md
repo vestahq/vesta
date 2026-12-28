@@ -19,7 +19,7 @@ not know.
 | `cards` | required | | card ids (`cards/nvidia/*.json` in the Registry) |
 | `cookbook` | required | | path of the Cookbook clone |
 | `listen` | required | | addresses the endpoint listens on; to join a Fleet, add one the other Hosts can reach (see [Join a Fleet](/docs/guides/join-a-fleet/)) |
-| `registry` | `~/.local/share/vesta/registry` | a directory, or a list of `{name, path, role}` | the `registry/` subdirectory of the Registry clone, or the clones to merge, in order ([Several Registries](/docs/reference/settings/#several-registries)) |
+| `registry` | `~/.local/share/vesta/registry` (`vesta init` writes the list `vesta`, `sybil`) | a directory, or a list of `{name, path, role}` | the `registry/` subdirectory of the Registry clone, or the clones to merge, in order ([Several Registries](/docs/reference/settings/#several-registries)) |
 | `store` | `~/.local/share/vesta/store` | | where fetched weights go |
 | `adopted` | none | | `org/repo@<40 hex>` to a directory of weights already on disk |
 | `executor` | `berth` on Linux, `local` elsewhere | `berth`, `local` | what starts the engines: Berth, or `vesta guard` per engine on a Host without Berth (ADR 0018); `berth.*` is ignored by `local`, and `doctor` skips the Berth findings |

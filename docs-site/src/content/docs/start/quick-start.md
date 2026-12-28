@@ -29,7 +29,7 @@ vesta connect claude-code                         # or omp, opencode, pi, codex,
 ```
 
 `vesta init` installs Berth, the separate program that arbitrates the cards between Deployments. It creates your Cookbook, your
-own git repo of recipes and aliases, and fetches the Registry, the shared git repo of recipes with measured speeds. Then it
+own git repo of recipes and aliases, and fetches the Registries, shared git repos of recipes: the Vesta Registry of tested first models, then Sybil's with measured speeds. Then it
 writes `host.json` and starts the user service, without `sudo`. It asks about the card, the Cookbook and, with Tailscale,
 the tailnet address; `--yes` asks nothing. A second run repairs what is missing and changes nothing else.
 `vesta init --dry-run` prints every file it would write and command it would run first. To do the steps yourself, follow

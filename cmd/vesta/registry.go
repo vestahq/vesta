@@ -18,25 +18,51 @@ import (
 	"github.com/vestahq/vesta/internal/config"
 )
 
-const (
-	// registryURL is the public Registry (ADR 0016: shared, so Vesta only reads it).
-	registryURL = "https://github.com/sybil-solutions/local-ai-registry"
-	// registryTarball is its default branch as a tarball, for a machine without git.
-	registryTarball = "https://api.github.com/repos/sybil-solutions/local-ai-registry/tarball"
-	// maxRegistryTarball bounds what the tarball may unpack to.
-	maxRegistryTarball = 2 << 30
-)
+// maxRegistryTarball bounds what a tarball may unpack to.
+const maxRegistryTarball = 2 << 30
 
 func init() {
 	commands["registry"] = command{usage: "registry update", run: runRegistry}
 }
 
-// registryRepoDir is where `vesta init` puts the Registry: a git clone, or the unpacked tarball without git. host.json's
-// registry is its registry/ subdirectory.
-func registryRepoDir() string { return filepath.Join(config.DataDir(), "registry-repo") }
+// registryRepo is a Registry that `vesta init` fetches: a git clone in Vesta's data directory, or its unpacked tarball
+// where there is no git. host.json's registry entry is its registry/ subdirectory.
+type registryRepo struct {
+	name    string // the Registry's name in host.json, and its recipes' Source
+	url     string // the repository, ADR 0016 and 0025: shared, so Vesta only reads them
+	tarball string // its default branch as a tarball, for a machine without git
+	subdir  string // the directory of the data directory it lives in
+}
+
+// dir is where the repo is put.
+func (r registryRepo) dir() string { return filepath.Join(config.DataDir(), r.subdir) }
+
+// registryPath is the directory host.json's registry entry points at.
+func (r registryRepo) registryPath() string { return registryDir(r.dir()) }
+
+// vestaRepo is the Vesta Registry (ADR 0025) and sybilRepo Sybil's; init lists them in this order. Tests replace the
+// tarball fields.
+var (
+	vestaRepo = registryRepo{name: "vesta", url: "https://github.com/vestahq/recipes", tarball: "https://api.github.com/repos/vestahq/recipes/tarball", subdir: "recipes-repo"}
+	sybilRepo = registryRepo{name: "sybil", url: "https://github.com/sybil-solutions/local-ai-registry", tarball: "https://api.github.com/repos/sybil-solutions/local-ai-registry/tarball", subdir: "registry-repo"}
+)
+
+// managedRepos are the Registries `vesta init` manages, in the order init lists them.
+func managedRepos() []registryRepo { return []registryRepo{vestaRepo, sybilRepo} }
 
 // registryDir is the directory host.json's registry points at for a repo at repoDir.
 func registryDir(repoDir string) string { return filepath.Join(repoDir, "registry") }
+
+// repoOf returns the managed repo whose directory holds path.
+func repoOf(path string) (registryRepo, bool) {
+	p := filepath.Clean(path) + string(filepath.Separator)
+	for _, r := range managedRepos() {
+		if strings.HasPrefix(p, r.dir()+string(filepath.Separator)) {
+			return r, true
+		}
+	}
+	return registryRepo{}, false
+}
 
 // gitRun runs git and returns its combined output; tests replace it.
 var gitRun = func(ctx context.Context, args ...string) (string, error) {
@@ -44,15 +70,13 @@ var gitRun = func(ctx context.Context, args ...string) (string, error) {
 	return string(out), err
 }
 
-// registryTarballURL and registryHTTP are what fetchRegistryTarball reads; tests replace them.
-var (
-	registryTarballURL = registryTarball
-	registryHTTP       = http.DefaultClient
-)
+// registryHTTP is what fetchRegistryTarball downloads with; tests replace it.
+var registryHTTP = http.DefaultClient
 
 // cloneRegistry puts a shallow clone of the Registry at dir (it must not exist). It writes into a temporary sibling and
 // renames it, so dir is there whole or not at all.
-func cloneRegistry(ctx context.Context, dir string) error {
+func cloneRegistry(ctx context.Context, repo registryRepo) error {
+	dir := repo.dir()
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
 	}
@@ -61,15 +85,16 @@ func cloneRegistry(ctx context.Context, dir string) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	if out, err := gitRun(ctx, "clone", "--quiet", "--depth", "1", registryURL, tmp); err != nil {
-		return fmt.Errorf("git clone %s: %v: %s", registryURL, err, strings.TrimSpace(out))
+	if out, err := gitRun(ctx, "clone", "--quiet", "--depth", "1", repo.url, tmp); err != nil {
+		return fmt.Errorf("git clone %s: %v: %s", repo.url, err, strings.TrimSpace(out))
 	}
 	return os.Rename(tmp, dir)
 }
 
 // fetchRegistryTarball downloads the Registry's tarball and unpacks it at dir, replacing what is there. Like cloneRegistry
 // it swaps whole.
-func fetchRegistryTarball(ctx context.Context, dir string) error {
+func fetchRegistryTarball(ctx context.Context, repo registryRepo) error {
+	dir := repo.dir()
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
 	}
@@ -78,20 +103,20 @@ func fetchRegistryTarball(ctx context.Context, dir string) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, registryTarballURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, repo.tarball, nil)
 	if err != nil {
 		return err
 	}
 	resp, err := registryHTTP.Do(req)
 	if err != nil {
-		return fmt.Errorf("download the Registry: %w", err)
+		return fmt.Errorf("download the %s Registry: %w", repo.name, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download the Registry: %s", resp.Status)
+		return fmt.Errorf("download the %s Registry: %s", repo.name, resp.Status)
 	}
 	if err := untarStrip(resp.Body, tmp); err != nil {
-		return fmt.Errorf("unpack the Registry: %w", err)
+		return fmt.Errorf("unpack the %s Registry: %w", repo.name, err)
 	}
 	old := dir + ".old"
 	os.RemoveAll(old)
@@ -196,10 +221,10 @@ func registryUpdate(ctx context.Context, h config.Host, out io.Writer) error {
 	var failed []string
 	for _, r := range h.Registry {
 		root := gitRoot(r.Path)
-		if inRepoDir(r.Path) {
+		repo, managed := repoOf(r.Path)
+		if managed {
 			// init's own directory: a parent repo (dotfiles in $HOME) is not its clone.
-			_, gerr := os.Stat(filepath.Join(registryRepoDir(), ".git"))
-			if gerr != nil {
+			if _, gerr := os.Stat(filepath.Join(repo.dir(), ".git")); gerr != nil {
 				root = ""
 			}
 		}
@@ -212,13 +237,13 @@ func registryUpdate(ctx context.Context, h config.Host, out io.Writer) error {
 				continue
 			}
 			fmt.Fprintf(out, "%s: updated (%s)\n", r.Name, root)
-		case inRepoDir(r.Path):
-			if err := fetchRegistryTarball(ctx, registryRepoDir()); err != nil {
+		case managed:
+			if err := fetchRegistryTarball(ctx, repo); err != nil {
 				fmt.Fprintf(out, "%s: %v\n", r.Name, err)
 				failed = append(failed, r.Name)
 				continue
 			}
-			fmt.Fprintf(out, "%s: replaced by the newest tarball (%s)\n", r.Name, registryRepoDir())
+			fmt.Fprintf(out, "%s: replaced by the newest tarball (%s)\n", r.Name, repo.dir())
 		default:
 			fmt.Fprintf(out, "%s: %s is not a git clone, so there is nothing to pull; update it where it came from\n", r.Name, r.Path)
 		}
@@ -227,9 +252,4 @@ func registryUpdate(ctx context.Context, h config.Host, out io.Writer) error {
 		return fmt.Errorf("could not update %s", strings.Join(failed, ", "))
 	}
 	return nil
-}
-
-// inRepoDir reports whether path is inside the directory `vesta init` manages.
-func inRepoDir(path string) bool {
-	return strings.HasPrefix(filepath.Clean(path)+string(filepath.Separator), registryRepoDir()+string(filepath.Separator))
 }
