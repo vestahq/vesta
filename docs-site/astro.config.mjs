@@ -4,6 +4,7 @@ import starlight from "@astrojs/starlight";
 import { ExpressiveCodeTheme } from "@astrojs/starlight/expressive-code";
 import starlightLinksValidator from "starlight-links-validator";
 import { landingTokens, repo } from "./scripts/sync.mjs";
+import { sections } from "./scripts/llms.mjs";
 
 // The docs wear the landing page's design (site/index.html): its fonts, its ink, persimmon and ivory, its terminal.
 // The tokens are read from the landing at build time, never copied (scripts/sync.mjs writes them to
@@ -107,22 +108,8 @@ export default defineConfig({
           exclude: ["/"], // the landing page, served at the site's root next to /docs (scripts/assemble.mjs)
         }),
       ],
-      sidebar: [
-        { label: "Start", items: [{ autogenerate: { directory: "start" } }] },
-        { label: "Guides", items: [{ autogenerate: { directory: "guides" } }] },
-        {
-          label: "Reference",
-          items: [
-            { slug: "reference/cli" },
-            { slug: "reference/control-api" },
-            { slug: "reference/settings" },
-            { slug: "reference/cookbook-files" },
-          ],
-        },
-        { label: "Concepts", items: [{ autogenerate: { directory: "concepts" } }] },
-        { label: "For agents", items: [{ autogenerate: { directory: "agents" } }] },
-        { label: "Decisions (ADRs)", collapsed: true, items: [{ autogenerate: { directory: "adr" } }] },
-      ],
+      // The groups are scripts/llms.mjs's `sections`, which llms.txt lists in the same order.
+      sidebar: sections.map((s) => ({ label: s.label, collapsed: s.optional, items: [{ autogenerate: { directory: s.dir } }] })),
     }),
   ],
 });

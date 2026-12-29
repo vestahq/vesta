@@ -2,7 +2,7 @@
 title: "Set up a Host by hand"
 description: "Install vesta and Berth, write host.json, check the Host and start the service, one step at a time."
 sidebar:
-  order: 4
+  order: 5
 editUrl: false
 ---
 The [Quick start](/docs/start/quick-start/) is the short path: `vesta init` does steps 2 to 7 in one run. This page is what `vesta init` does, step by step, and what it leaves out:

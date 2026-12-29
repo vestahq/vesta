@@ -245,6 +245,20 @@ func TestConnectTestSendsOneRequestWithTheHarnessKey(t *testing.T) {
 	}
 }
 
+// A model that thinks first may end on its reasoning alone; --test shows that rather than an empty answer.
+func TestConnectTestShowsTheReasoningOfAModelThatOnlyThought(t *testing.T) {
+	newConnectFixture(t, []string{"opencode"}, nil, nil)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"","reasoning_content":"The user wants five words."}}]}`))
+	}))
+	defer srv.Close()
+	listenOn(t, strings.TrimPrefix(srv.URL, "http://"))
+	out, err := runConnectOut("opencode", "--test")
+	if err != nil || !strings.Contains(out, `  test:  z answered "The user wants five words." in `) {
+		t.Fatalf("err = %v, output:\n%s", err, out)
+	}
+}
+
 // An endpoint that refuses the request fails the Harness, with its reason.
 func TestConnectTestReportsARefusal(t *testing.T) {
 	newConnectFixture(t, []string{"omp"}, nil, nil)

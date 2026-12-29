@@ -19,6 +19,9 @@ It covers:
 - how to read a refused start (`not-installed`, `no-room`, `held`, `kept`, `gpu-lost`, …) and what each one asks for;
 - how to call a Host's endpoint with a Client's key, and the control socket for a field no command prints.
 
+Installing Vesta itself is not in the skill: the skill sends an agent to [Install Vesta with an
+agent](/docs/start/install-with-an-agent/), the step-by-step page for that, and covers the Host once it runs.
+
 ## Install
 
 The file is served at [`/docs/skills/vesta/SKILL.md`](/docs/skills/vesta/SKILL.md) and lives in the repository as

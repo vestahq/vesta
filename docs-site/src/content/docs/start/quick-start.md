@@ -28,6 +28,10 @@ vesta try                                         # installs a model that fits t
 vesta connect claude-code                         # or omp, opencode, pi, codex, hermes, --all
 ```
 
+To have a coding agent (Claude Code, Codex, omp, …) do this for you, give it the prompt on
+[Install Vesta with an agent](/docs/start/install-with-an-agent/). An agent installing Vesta follows that page rather
+than this one: the same commands, plus what to ask the person, the checks and what to do when a step fails.
+
 `vesta init` installs Berth, the separate program that arbitrates the cards between Deployments. It creates your Cookbook, your
 own git repo of recipes and aliases, and fetches the Registries, shared git repos of recipes: the Vesta Registry of tested first models, then Sybil's with measured speeds. Then it
 writes `host.json` and starts the user service, without `sudo`. It asks about the card, the Cookbook and, with Tailscale,

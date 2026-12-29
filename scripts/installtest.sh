@@ -84,4 +84,16 @@ case $out in
 *) check "installs to VESTA_BIN_DIR" "$out" ;;
 esac
 
+out=$(in_container good 'INSTALL_DIR=/opt/a sh /install.sh >/dev/null 2>&1; echo "exit $?"; /opt/a/vesta version; ls -A ~/.local/bin 2>/dev/null | wc -l') || true
+case $out in
+"exit 0"*"vesta $tag"*"0") check "installs to INSTALL_DIR, not ~/.local/bin" ok ;;
+*) check "installs to INSTALL_DIR, not ~/.local/bin" "$out" ;;
+esac
+
+out=$(in_container good 'BIN_DIR=/opt/b INSTALL_DIR=/opt/a sh /install.sh >/dev/null 2>&1; echo "exit $?"; ls -A /opt/b; ls -A /opt/a 2>/dev/null | wc -l') || true
+case $out in
+"exit 0"*"vesta"*"0") check "BIN_DIR wins over INSTALL_DIR" ok ;;
+*) check "BIN_DIR wins over INSTALL_DIR" "$out" ;;
+esac
+
 [ "$fail" = 0 ] && echo "installtest: all green" || { echo "installtest: failed"; exit 1; }

@@ -2,7 +2,7 @@
 title: "Connect a Harness"
 description: "Register omp, Claude Code, OpenCode, Pi, Codex or Hermes as Clients and let Vesta write their config."
 sidebar:
-  order: 5
+  order: 6
 editUrl: false
 ---
 `vesta connect [HARNESS...|--all] [--test]` does the three steps below for each Harness and prints the command that

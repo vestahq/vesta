@@ -328,7 +328,8 @@ func connectTest(ctx context.Context, base, keyPath, model string) *connectTeste
 		t.Error = err.Error()
 		return t
 	}
-	body, _ := json.Marshal(map[string]any{"model": model, "max_tokens": 64, "stream": false,
+	// The budget is vesta try's: a model that thinks first spends 64 tokens before it says anything.
+	body, _ := json.Marshal(map[string]any{"model": model, "max_tokens": 400, "stream": false,
 		"messages": []map[string]string{{"role": "user", "content": connectPrompt}}})
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
@@ -353,7 +354,8 @@ func connectTest(ctx context.Context, base, keyPath, model string) *connectTeste
 	var reply struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content   string `json:"content"`
+				Reasoning string `json:"reasoning_content"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
@@ -361,7 +363,12 @@ func connectTest(ctx context.Context, base, keyPath, model string) *connectTeste
 		t.Error = "the reply has no choices: " + errLine(string(raw), 200)
 		return t
 	}
-	if t.Answer = strings.TrimSpace(reply.Choices[0].Message.Content); t.Answer == "" {
+	// A model that is still thinking when the budget ends has only reasoning to show, which still proves it answered.
+	m := reply.Choices[0].Message
+	if t.Answer = strings.TrimSpace(m.Content); t.Answer == "" {
+		t.Answer = strings.TrimSpace(m.Reasoning)
+	}
+	if t.Answer == "" {
 		t.Answer = "(an empty answer)"
 	}
 	return t
