@@ -91,7 +91,7 @@ vesta version
 ```
 
 It installs `vesta` into `~/.local/bin` after checking its sha256, without `sudo`. `VESTA_BIN_DIR=DIR` installs into
-`DIR` instead; it is the only variable that moves the binary (the script refuses `INSTALL_DIR`). If the script says
+`DIR` instead; `BIN_DIR` and `INSTALL_DIR` do the same (`VESTA_BIN_DIR` wins, then `BIN_DIR`). If the script says
 `~/.local/bin` is not on `PATH`, ask the person before adding its `export` line to their shell profile.
 
 **Done when** `vesta version` prints a version.

@@ -77,8 +77,8 @@ and reports it.
 
 `site/install.sh` is what getvesta.app/install.sh serves (published with the landing page): it picks the
 archive for the OS and architecture, takes the latest release (`VESTA_VERSION=v0.1.0` for another), refuses a download
-that does not match `checksums.txt`, and installs to `~/.local/bin` (`VESTA_BIN_DIR` elsewhere; it stops at `INSTALL_DIR`
-or `BIN_DIR`, other installers' names, rather than ignore them). Upgrading is running it again.
+that does not match `checksums.txt`, and installs to `~/.local/bin` (`VESTA_BIN_DIR` elsewhere; `BIN_DIR` and
+`INSTALL_DIR`, other installers' names, do the same, `VESTA_BIN_DIR` first). Upgrading is running it again.
 `scripts/release.sh v0.0.0-snapshot /tmp/out` is a release without a tag; `scripts/installtest.sh` runs the installer
 against one in a container (checksum mismatch, unsupported architecture, upgrade, the install directory; about a minute,
 needs docker). It also runs in CI when a pull request changes the release or the installer.

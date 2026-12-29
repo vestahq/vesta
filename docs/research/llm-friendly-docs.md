@@ -29,7 +29,7 @@ read, which is why `llms.txt` names the install page above its lists.
 
 | Step | Non-interactive? | Machine-readable? | Notes |
 |---|---|---|---|
-| `install.sh` | yes | exit status; one line per step on stderr | reads `VESTA_BIN_DIR`, `VESTA_VERSION`, `VESTA_BASE_URL`. **`INSTALL_DIR` was ignored silently**, so `INSTALL_DIR=/tmp/x sh install.sh` installed into `~/.local/bin` over the real binary (what overwrote a real Host's `vesta` in an earlier test). Now it stops before writing anything and names `VESTA_BIN_DIR`; `BIN_DIR` too |
+| `install.sh` | yes | exit status; one line per step on stderr | reads `VESTA_BIN_DIR`, `VESTA_VERSION`, `VESTA_BASE_URL`. **`INSTALL_DIR` was ignored silently**, so `INSTALL_DIR=/tmp/x sh install.sh` installed into `~/.local/bin` over the real binary (what overwrote a real Host's `vesta` in an earlier test). Now `BIN_DIR` and `INSTALL_DIR` mean what `VESTA_BIN_DIR` means (`VESTA_BIN_DIR` wins, then `BIN_DIR`) |
 | `vesta init` | `--yes` takes every default; without it, prompts read stdin and an empty line or EOF is the default | no `--json` (refused, exit 2); exit 1 with the findings printed when a check blocks, nothing written | `--dry-run`, `--cpu`, `--no-service`, `--card`, `--name`, `--cookbook` cover every question. An agent's shell that keeps stdin open would hang at the first prompt without `--yes` |
 | `vesta doctor` | yes | `--json`: `{ok, blocking, to_fix, passed}`; exit 1 only when something blocks | |
 | `vesta try` | yes | `--json`: `{recipe, alias, answer, tokens, seconds, tps}` | no `--dry-run` (an agent tried it); `vesta suggest` and `vesta fit` are the previews |
@@ -104,8 +104,8 @@ a ground rule rather than a sentence in step 6.
 
 ## Left for the owner
 
-- `install.sh` refuses `INSTALL_DIR` and `BIN_DIR` instead of honouring them: one variable name stays the contract,
-  and a guess can no longer install over `~/.local/bin`. Honouring `INSTALL_DIR` as a synonym is the other choice.
+- `install.sh` honours `BIN_DIR` and `INSTALL_DIR` as synonyms of `VESTA_BIN_DIR` (the owner's call; refusing them
+  was the other choice).
 - The root `404.html` changes what every missing path on getvesta.app answers (a 404 instead of the landing page with a
   200). A deploy publishes it with the rest.
 - `llms-full.txt` at 322 KB is the whole manual; a shorter one (Start and Reference only) would fit a fetch tool in one
