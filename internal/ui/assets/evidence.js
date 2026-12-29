@@ -330,7 +330,7 @@ function reportsHTML() {
   }
   const reps = ev.reports.data.reports || [];
   if (!reps.length) {
-    return `<p class="empty"><span class="empty-h">No Exam report yet</span><span class="empty-p">An Exam runs a candidate through the Harness on real tasks. ` +
+    return `<p class="empty lead"><span class="empty-h">No Exam report yet</span><span class="empty-p">An Exam runs a candidate through the Harness on real tasks. ` +
       `Add Exercises on the Exams view, then run one below.</span></p>`;
   }
   return [...reportsByRole(reps)].map(([role, rs]) => roleTableHTML(role, rs)).join("");

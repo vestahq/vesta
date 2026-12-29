@@ -267,10 +267,10 @@ async function firstRun(kind, url) {
   // A Host with no Plans and no claimed Roles says so, and names the file that declares each; with no peer, nothing
   // answers "No answer from".
   await p.click('[data-view="roles"]');
-  await p.locator("#view-roles").getByText("No Plans declared").waitFor({ timeout: 10000 });
+  await p.locator("#view-roles").getByText("No Plans or Roles yet").waitFor({ timeout: 10000 });
   const rolesText = (await p.textContent("#view-roles")) ?? "";
-  check(rolesText.includes("vesta/plans.json") && rolesText.includes("No Roles claimed") && rolesText.includes("vesta/roles.json"),
-    `${kind}: Roles shows the first-run states of Plans and Roles, each naming its Cookbook file`);
+  check(rolesText.includes("vesta/plans.json") && rolesText.includes("vesta/roles.json") && !rolesText.includes("No Plans declared"),
+    `${kind}: Roles shows one first-run state naming the Cookbook files of Plans and Roles`);
   check(!rolesText.includes("No answer from") && (await p.locator("#view-roles .pnotice").count()) === 0 && (await p.locator(".plans-table, .roles-table").count()) === 0,
     `${kind}: Roles on a lone Host has no table and no peer notice`);
   await shot("roles-deck-dark");

@@ -381,8 +381,20 @@ function render() {
     : "";
   el.innerHTML = notes + (pools.length
     ? barHTML() + pools.map((p, i) => poolHTML(p, view.focus, view.confirm, graphOf(p, i), replayHTML(p), editFor(p))).join("")
-    : `<p class="empty"><span class="empty-h">No Pools</span><span class="empty-p">The Cookbook's vesta/pools.json lists each Pool and its members in order: Aliases, and a Provider's models through a Plan.</span></p>`);
+    : NO_POOLS);
 }
+
+const POOLS_EXAMPLE = `{
+  "coder": {"members": ["qwen3-coder", "devstral"]}
+}`;
+
+// NO_POOLS is the first-run state: what a Pool is, the file that declares one with an example to copy, and the guide.
+const NO_POOLS = `<div class="empty lead"><span class="empty-h">No Pools yet</span>` +
+  `<span class="empty-p">A Pool is one model name for a list of members, tried in order: Aliases, and a Provider's models through a Plan. ` +
+  `Declare it in the Cookbook's <code>vesta/pools.json</code>:</span>` +
+  `<div class="empty-snip"><pre class="mono">${esc(POOLS_EXAMPLE)}</pre>` +
+  `<button class="btn sm quiet" type="button" data-copy-pools aria-label="Copy the example pools.json">Copy</button></div>` +
+  `<div class="empty-acts"><a class="btn sm" href="https://getvesta.app/docs/guides/pools/" target="_blank" rel="noopener">Read the Pools guide</a></div></div>`;
 
 const slotEl = (cls, name) => [...$("pools-body").querySelectorAll(cls)].find((el) => el.dataset.pool === name);
 
@@ -994,6 +1006,10 @@ export function initPools(deps) {
   const body = $("pools-body");
   body.addEventListener("click", (e) => {
     if (e.target.closest?.(".pg-close")) return void pin(null);
+    if (e.target.closest?.("[data-copy-pools]")) {
+      navigator.clipboard?.writeText(POOLS_EXAMPLE).then(() => notify("Copied"), () => fail("Could not copy: select the example and copy it"));
+      return;
+    }
     const reset = e.target.closest?.("[data-whatif-reset],[data-whatif-reset-all]");
     if (reset) return void resetWhatIf(reset);
     if (editClick(e, e)) return;

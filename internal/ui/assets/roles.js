@@ -379,12 +379,30 @@ function pairwiseHTML() {
     `or between two candidates that both passed the Exam.</p>${head}${view.notice ? noticeHTML(view.notice, false) : ""}${body}</details>`;
 }
 
+// firstRun is a Host whose Cookbook declares no Plan and claims no Role, with nothing to warn about: one panel says
+// what to write first instead of two empty ones.
+function firstRun() {
+  const { plans: p, roles: r } = view;
+  if (p.error || r.error || p.data.errors?.length || r.data.errors?.length || p.data.unreachable?.length || r.data.unreachable?.length) return false;
+  return !(p.data.plans || []).length && !(r.data.roles || []).length;
+}
+
+function firstRunHTML() {
+  return `<section class="card panel" aria-labelledby="roles-h"><div class="empty lead">` +
+    `<h2 class="empty-h" id="roles-h" tabindex="-1">No Plans or Roles yet</h2>` +
+    `<span class="empty-p">Two files of the Cookbook fill this view:</span><ol class="empty-steps">` +
+    `<li><code>vesta/plans.json</code> declares how each cloud Provider is paid for; with it, Pace shows here.</li>` +
+    `<li><code>vesta/roles.json</code> names the Roles each Harness claims; with them, their Exam results show below.</li></ol>` +
+    `<div class="empty-acts"><a class="btn sm" href="https://getvesta.app/docs/guides/plans-and-roles/" target="_blank" rel="noopener">Read the Plans and Roles guide</a></div>` +
+    `</div></section>`;
+}
+
 function render() {
   if (!view.roles || !view.auds || !view.plans || !evidenceReady()) {
     $("roles-summary").innerHTML = `<p class="empty"><span class="empty-p">Loading…</span></p>`;
     return;
   }
-  $("roles-summary").innerHTML = plansPanelHTML() + rolesPanelHTML() + evidenceHTML(pairwiseHTML());
+  $("roles-summary").innerHTML = (firstRun() ? firstRunHTML() : plansPanelHTML() + rolesPanelHTML()) + evidenceHTML(pairwiseHTML());
   afterRender();
 }
 
