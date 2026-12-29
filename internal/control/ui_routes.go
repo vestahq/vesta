@@ -130,7 +130,7 @@ func uiRoutes(mux *http.ServeMux, d Deps) {
 				return
 			}
 		}
-		a, err := d.Store.Activity(d.Host.Name, from, to, q.Get("client"), d.Live.List())
+		a, err := d.Store.Activity(d.Host.Name, from, to, whoOf(r), d.Live.List())
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err)
 			return
@@ -186,7 +186,7 @@ func uiRoutes(mux *http.ServeMux, d Deps) {
 				writeError(w, http.StatusBadRequest, err)
 				return
 			}
-			rs, err := d.Store.Served(d.Host.Name, telemetry.ServedFilter{From: from, To: to, Client: q.Get("client"),
+			rs, err := d.Store.Served(d.Host.Name, telemetry.ServedFilter{From: from, To: to, Who: whoOf(r),
 				Deployment: q.Get("deployment"), Before: before}, limit)
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, err)
@@ -202,6 +202,17 @@ func uiRoutes(mux *http.ServeMux, d Deps) {
 		}
 		httpjson.Write(w, http.StatusOK, rs)
 	})
+}
+
+// whoOf parses ?client= and ?cwd=. An empty cwd picks the requests whose folder is not known; none at all, any folder.
+func whoOf(r *http.Request) telemetry.Who {
+	q := r.URL.Query()
+	who := telemetry.Who{Client: q.Get("client")}
+	if q.Has("cwd") {
+		cwd := q.Get("cwd")
+		who.Cwd = &cwd
+	}
+	return who
 }
 
 // rangeOf parses ?from= and ?to=, Unix seconds with from before to and at most telemetry.MaxActivitySpan apart.

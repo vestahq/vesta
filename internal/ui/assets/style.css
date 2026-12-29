@@ -323,6 +323,8 @@ tbody tr:hover { background: var(--tint); }
 /* Recent requests: a long Client label is cut with an ellipsis so Outcome stays on screen. */
 .req-table th, .req-table td { padding-left: 4px; padding-right: 4px; }
 .req-table .c-client { max-width: 20ch; overflow: hidden; text-overflow: ellipsis; }
+.req-table .c-client.in { line-height: 1.25; }
+.req-table .folder { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
 /* A Pool tag ("auto · most context") breaks onto two lines in the table so the Fleet's table, which has the Host column too, fits
    its panel at 1400 px; the stacked layout keeps it on one. */
 .req-table .c-pool .tag { display: inline-block; width: max-content; max-width: 15ch; white-space: normal; vertical-align: middle; line-height: 1.25; }
@@ -346,6 +348,8 @@ tbody tr:hover { background: var(--tint); }
   .req-table td.c-outcome { order: 0; flex: none; }
   .req-table td.c-host, .req-table td.c-client, .req-table td.c-model, .req-table td.c-pool { order: 2; margin-top: 2px; color: var(--fg); }
   .req-table td.c-client { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .req-table td.c-client.in { max-width: 100%; line-height: inherit; }
+  .req-table .folder { display: inline; margin-left: 6px; }
   .req-table .c-pool .tag { display: inline; width: auto; max-width: none; white-space: nowrap; }
   .req-table td.c-model::before { content: "→"; margin-right: 6px; color: var(--muted); }
   .req-table td.c-tokens, .req-table td.c-tps, .req-table td.c-ttft { order: 4; margin-top: 2px; font-size: var(--text-xs); color: var(--muted); }
@@ -370,6 +374,8 @@ tbody tr:hover { background: var(--tint); }
   .fleet-wrap .req-table td.c-outcome { order: 0; flex: none; }
   .fleet-wrap .req-table td.c-host, .fleet-wrap .req-table td.c-client, .fleet-wrap .req-table td.c-model, .fleet-wrap .req-table td.c-pool { order: 2; margin-top: 2px; color: var(--fg); }
   .fleet-wrap .req-table td.c-client { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fleet-wrap .req-table td.c-client.in { max-width: 100%; line-height: inherit; }
+  .fleet-wrap .req-table .folder { display: inline; margin-left: 6px; }
   .fleet-wrap .req-table .c-pool .tag { display: inline; width: auto; max-width: none; white-space: nowrap; }
   .fleet-wrap .req-table td.c-model::before { content: "→"; margin-right: 6px; color: var(--muted); }
   .fleet-wrap .req-table td.c-tokens, .fleet-wrap .req-table td.c-tps, .fleet-wrap .req-table td.c-ttft { order: 4; margin-top: 2px; font-size: var(--text-xs); color: var(--muted); }
@@ -1238,7 +1244,7 @@ button.act-host:hover b, button.act-host[aria-pressed="true"] b { color: var(--a
 .au { display: grid; grid-template-columns: minmax(130px, 200px) minmax(80px, 1fr) 52px minmax(0, 1.5fr); align-items: center; gap: 2px 16px; width: 100%; min-height: 44px; padding: 4px 8px; margin: 0 -8px; border: 0; border-radius: 4px; background: none; color: var(--fg); font: 500 14px/1.4 var(--font-body); text-align: left; box-sizing: content-box; width: 100%; }
 button.au { cursor: pointer; }
 button.au:hover { background: var(--tint); }
-.au[aria-pressed="true"] { background: var(--accent-tint); }
+.au[aria-pressed="true"], .au[aria-pressed="true"]:hover { background: var(--accent-tint); }
 .au-name { font-weight: 700; overflow-wrap: anywhere; }
 .au-name .fsub { font-weight: 500; }
 .au-now { display: block; color: var(--success); font: 500 12px/1.4 var(--font-mono); }
@@ -1246,10 +1252,20 @@ button.au:hover { background: var(--tint); }
 .au-bar span { display: block; height: 100%; background: var(--fg-2); }
 .au-share { text-align: right; }
 .au-more { color: var(--muted); font: 500 12px/1.45 var(--font-mono); overflow-wrap: anywhere; }
+/* A Client's folders sit under it on the same columns, quieter: they are parts of its row. */
+.ah-users ul ul { margin: 0 0 8px; }
+.au.sub { min-height: 34px; }
+.au.sub .au-name { padding-left: 16px; font: 500 13px/1.4 var(--font-mono); color: var(--fg-2); }
+.au.sub .au-share { font-weight: 500; color: var(--fg-2); }
+.au.sub .au-bar { height: 4px; }
+.au-folders { min-height: 34px; margin-left: 16px; }
+@media (pointer: coarse) { .au.sub, .au-folders { min-height: 44px; } }
 @container (max-width: 640px) {
   .au { grid-template-columns: minmax(0, 1fr) 52px; padding: 8px; }
   .au-bar { grid-row: 2; grid-column: 1 / -1; }
   .au-more { grid-row: 3; grid-column: 1 / -1; }
+  .au.sub { padding-left: 24px; box-sizing: border-box; width: calc(100% + 16px); }
+  .au.sub .au-name { padding-left: 0; }
 }
 
 /* A trend's tiles: one per model on a Host, its median as the figure; pressing one leaves it alone on the page. */

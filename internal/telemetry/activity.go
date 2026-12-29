@@ -13,10 +13,9 @@ import (
 // a sample is nil in Load, PowerW, TempC, VRAMUsed and VRAMTotal.
 //
 // Who asked for the load is worked out, not measured: a sample has one load for the card. The load of a moment is split
-// evenly over the requests an engine was serving then, by Client and Deployment, and is Outside when there were none (a
-// game, another program, a model loading). A minute of rolled-up samples gives requests that ran for part of it no more
-// than that part could hold. A Request names its Client, never the Harness session or directory it came from, so
-// neither does an Activity.
+// evenly over the requests an engine was serving then, by Client, folder and Deployment, and is Outside when there were
+// none (a game, another program, a model loading). A minute of rolled-up samples gives requests that ran for part of it
+// no more than that part could hold.
 type Activity struct {
 	From      int64      `json:"from"`
 	To        int64      `json:"to"`
@@ -39,6 +38,8 @@ type Activity struct {
 	OutsideS float64 `json:"outside_s"`
 	// Users is who the rest of the load was for, most first; each one's Load adds up with Outside to the card's.
 	Users []Use `json:"users"`
+	// Folders counts the sessions of each folder the Users worked in, by Client and folder.
+	Folders []Folder `json:"folders"`
 	// Models answer less often than a card is sampled, so their Trends have buckets of their own, coarser ones: TrendT
 	// has each one's start, TrendStep seconds apart. The first may start before From.
 	TrendStep int64           `json:"trend_step"`
@@ -47,14 +48,22 @@ type Activity struct {
 	Providers []ProviderModel `json:"providers"` // most calls first
 }
 
-// Use is what one Client had one Deployment do.
+// Use is what one Client had one Deployment do from one folder.
 type Use struct {
 	Client     string    `json:"client"`
+	Cwd        string    `json:"cwd"` // the folder its Harness sessions ran in, "" when they did not say
 	Deployment string    `json:"deployment"`
 	Requests   int       `json:"requests"` // served at any point of the range, the ones in flight included
 	Running    int       `json:"running"`  // of Requests, in flight now
 	LoadS      float64   `json:"load_s"`   // its part of Activity.LoadS
 	Load       []float64 `json:"load"`     // its part of Activity.Load, per bucket
+}
+
+// Folder is one folder a Client's requests of the range came from.
+type Folder struct {
+	Client   string `json:"client"`
+	Cwd      string `json:"cwd"`
+	Sessions int    `json:"sessions"` // Harness sessions with a request served in the range
 }
 
 // Spread is a set of measurements in three numbers: the median, and the quartiles that hold the middle half.
@@ -127,13 +136,15 @@ func activityStep(span, fine time.Duration, n int) time.Duration {
 type served struct {
 	start, end int64
 	client     string
+	session    string
+	cwd        string
 	deployment string
 	running    bool
 }
 
 // Activity reads host's Activity over [from, to), widened to whole buckets. open is the requests in flight now
-// (Live.List). With client, Models counts only that Client's answers; everything else stays whole.
-func (s *Store) Activity(host string, from, to time.Time, client string, open []InFlight) (Activity, error) {
+// (Live.List). Models counts only the answers who picks; everything else stays whole.
+func (s *Store) Activity(host string, from, to time.Time, who Who, open []InFlight) (Activity, error) {
 	span := to.Sub(from)
 	if span <= 0 || span > MaxActivitySpan {
 		return Activity{}, fmt.Errorf("telemetry: activity over %v: want more than 0 and at most %v", span, MaxActivitySpan)
@@ -160,13 +171,13 @@ func (s *Store) Activity(host string, from, to time.Time, client string, open []
 	if err != nil {
 		return Activity{}, err
 	}
-	reqs, trends, err := s.servedIn(host, &a, client)
+	reqs, trends, err := s.servedIn(host, &a, who)
 	if err != nil {
 		return Activity{}, err
 	}
 	for _, o := range open {
 		if o.At.UnixMilli() < a.To*1000 && now.UnixMilli() > a.From*1000 {
-			reqs = append(reqs, served{o.At.UnixMilli(), now.UnixMilli(), o.Client, o.Deployment, true})
+			reqs = append(reqs, served{o.At.UnixMilli(), now.UnixMilli(), o.Client, o.Session, o.Cwd, o.Deployment, true})
 		}
 	}
 	slices.SortStableFunc(reqs, func(x, y served) int { return cmp.Compare(x.start, y.start) })
@@ -183,17 +194,17 @@ func (a *Activity) fill(hw Series, reqs []served) {
 	n := len(a.T)
 	a.Load, a.PowerW, a.TempC = make([]*float64, n), make([]*float64, n), make([]*float64, n)
 	a.VRAMUsed, a.VRAMTotal, a.Sampled = make([]*uint64, n), make([]*uint64, n), make([]int64, n)
-	a.Held, a.Outside, a.Users = map[string][]uint64{}, make([]float64, n), []Use{}
+	a.Held, a.Outside, a.Users, a.Folders = map[string][]uint64{}, make([]float64, n), []Use{}, foldersOf(reqs)
 
-	uses := map[[2]string]int{} // Client and Deployment -> index in a.Users
+	uses := map[[3]string]int{} // Client, folder and Deployment -> index in a.Users
 	useOf := make([]int, len(reqs))
 	for i, r := range reqs {
-		k := [2]string{r.client, r.deployment}
+		k := [3]string{r.client, r.cwd, r.deployment}
 		u, ok := uses[k]
 		if !ok {
 			u = len(a.Users)
 			uses[k] = u
-			a.Users = append(a.Users, Use{Client: r.client, Deployment: r.deployment, Load: make([]float64, n)})
+			a.Users = append(a.Users, Use{Client: r.client, Cwd: r.cwd, Deployment: r.deployment, Load: make([]float64, n)})
 		}
 		useOf[i] = u
 		a.Users[u].Requests++
@@ -293,8 +304,30 @@ func (a *Activity) fill(hw Series, reqs []served) {
 	}
 	slices.SortStableFunc(a.Users, func(x, y Use) int {
 		return cmp.Or(cmp.Compare(y.LoadS, x.LoadS), cmp.Compare(y.Requests, x.Requests), cmp.Compare(x.Client, y.Client),
-			cmp.Compare(x.Deployment, y.Deployment))
+			cmp.Compare(x.Cwd, y.Cwd), cmp.Compare(x.Deployment, y.Deployment))
 	})
+}
+
+// foldersOf counts the sessions of each known folder of reqs, by Client and folder.
+func foldersOf(reqs []served) []Folder {
+	sessions := map[Folder]map[string]bool{}
+	for _, r := range reqs {
+		if r.cwd == "" {
+			continue
+		}
+		k := Folder{Client: r.client, Cwd: r.cwd}
+		if sessions[k] == nil {
+			sessions[k] = map[string]bool{}
+		}
+		sessions[k][r.session] = true
+	}
+	out := make([]Folder, 0, len(sessions))
+	for f, ids := range sessions {
+		f.Sessions = len(ids)
+		out = append(out, f)
+	}
+	slices.SortFunc(out, func(x, y Folder) int { return cmp.Or(cmp.Compare(x.Client, y.Client), cmp.Compare(x.Cwd, y.Cwd)) })
+	return out
 }
 
 // tenth rounds v to one decimal, which is all a chart shows and a third of the bytes.
@@ -308,10 +341,10 @@ func maxOf(a, b *uint64) *uint64 {
 }
 
 // servedIn reads the requests an engine of host served at any point of a's range, and the Trend of each Deployment over
-// the ones asked in it: every Client's, or client's alone when it is not "".
-func (s *Store) servedIn(host string, a *Activity, client string) ([]served, []Trend, error) {
+// the ones asked in it that who picks.
+func (s *Store) servedIn(host string, a *Activity, who Who) ([]served, []Trend, error) {
 	from, to := a.From*1000, a.To*1000
-	rows, err := s.read.Query(`SELECT at, duration_ms, client, deployment, recipe, outcome, output_tokens, ttft_ms, decode_tps
+	rows, err := s.read.Query(`SELECT at, duration_ms, client, session, cwd, deployment, recipe, outcome, output_tokens, ttft_ms, decode_tps
 		FROM requests WHERE host = ? AND api <> 'provider' AND deployment <> '' AND at < ? AND at + duration_ms > ?
 		ORDER BY at, id`, host, to, from)
 	if err != nil {
@@ -327,14 +360,14 @@ func (s *Store) servedIn(host string, a *Activity, client string) ([]served, []T
 	var reqs []served
 	for rows.Next() {
 		var at, dur, ttft int64
-		var who, dep, recipe, outcome string
+		var client, session, cwd, dep, recipe, outcome string
 		var tokens int
 		var tps float64
-		if err := rows.Scan(&at, &dur, &who, &dep, &recipe, &outcome, &tokens, &ttft, &tps); err != nil {
+		if err := rows.Scan(&at, &dur, &client, &session, &cwd, &dep, &recipe, &outcome, &tokens, &ttft, &tps); err != nil {
 			return nil, nil, fmt.Errorf("telemetry: activity: %w", err)
 		}
-		reqs = append(reqs, served{at, at + dur, who, dep, false})
-		if at < from || (client != "" && who != client) {
+		reqs = append(reqs, served{at, at + dur, client, session, cwd, dep, false})
+		if at < from || !who.is(client, cwd) {
 			continue
 		}
 		m := by[dep]

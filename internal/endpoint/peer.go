@@ -37,7 +37,7 @@ func (s *Server) forwardPeer(w http.ResponseWriter, r *http.Request, p fleet.Pee
 		s.peerUnavailable(w, r, q, p, &peerapi.Error{Host: p.Name, Kind: peerapi.KindDown})
 		return
 	}
-	up, err := s.peerRequest(r, p, client, raw, nil)
+	up, err := s.peerRequest(r, p, client, raw, q, nil)
 	if err != nil {
 		s.peerUnavailable(w, r, q, p, err)
 		return
@@ -68,7 +68,7 @@ func (s *Server) peerUnavailable(w http.ResponseWriter, r *http.Request, q telem
 	writeError(w, r, http.StatusServiceUnavailable, msg)
 }
 
-// forwardPool sends a Pool's request to the member c on peer p, the body naming the member's Alias so p serves it and
+// forwardPool sends the request q of a Pool to the member c on peer p, the body naming the member's Alias so p serves it and
 // never resolves the Pool again, with the Pool and reason for p's telemetry, and asking for the member only if it holds
 // p's card when c.ifActive (ADR 0012). It reports whether p answered: false when p has no key here, did not take the
 // request, answered 409 because the member no longer holds its card, or refused it before serving (notStartedHeader:
@@ -77,7 +77,7 @@ func (s *Server) peerUnavailable(w http.ResponseWriter, r *http.Request, q telem
 // down for peerapi.DownFor: one already down is not dialed, so a request that lists the same member twice (ready, then
 // to load) dials a dead Host once. A p older than the header answers its refusals to the caller, as before.
 func (s *Server) forwardPool(w http.ResponseWriter, r *http.Request, c candidate, p fleet.Peer, client clients.Client,
-	rb *reqBody, pool string) (served bool, refusal *peerRefusal) {
+	rb *reqBody, q telemetry.Request) (served bool, refusal *peerRefusal) {
 	if s.peers.Down(p.Name) {
 		return false, nil
 	}
@@ -85,14 +85,14 @@ func (s *Server) forwardPool(w http.ResponseWriter, r *http.Request, c candidate
 	if err != nil {
 		return false, nil
 	}
-	set := map[string]string{poolHeader: pool, poolReasonHeader: c.reason}
+	set := map[string]string{poolHeader: q.Pool, poolReasonHeader: c.reason}
 	if c.ifActive {
 		set[ifActiveHeader] = "1"
 	}
 	if c.why != "" {
 		set[poolWhyHeader] = c.why
 	}
-	up, err := s.peerRequest(r, p, client, out, set)
+	up, err := s.peerRequest(r, p, client, out, q, set)
 	if err != nil {
 		return false, nil
 	}
@@ -148,9 +148,9 @@ func notStarted(w http.ResponseWriter, r *http.Request) {
 }
 
 // peerRequest builds the request that forwards r, with body, to peer p under this Host's key for p: the caller's
-// headers less its credentials, hop headers and any Pool header (only this Host may send those), then set. The
-// caller's address goes in X-Forwarded-For for the peer's engine leg.
-func (s *Server) peerRequest(r *http.Request, p fleet.Peer, client clients.Client, body []byte, set map[string]string) (*http.Request, error) {
+// headers less its credentials, hop headers and any Pool header (only this Host may send those), then the session and
+// folder q was made in, then set. The caller's address goes in X-Forwarded-For for the peer's engine leg.
+func (s *Server) peerRequest(r *http.Request, p fleet.Peer, client clients.Client, body []byte, q telemetry.Request, set map[string]string) (*http.Request, error) {
 	token, ok := s.deps.Fleet.Token(p.Name)
 	if !ok {
 		return nil, fmt.Errorf("no key for host %s; run vesta host add again", p.Name)
@@ -165,6 +165,7 @@ func (s *Server) peerRequest(r *http.Request, p fleet.Peer, client clients.Clien
 	setForwardedFor(up.Header, r, client)
 	setBodyType(up.Header, r.URL.Path)
 	setRequestID(up.Header, requestIDFrom(r.Context()))
+	setSession(up.Header, q)
 	for k, v := range set {
 		up.Header.Set(k, v)
 	}

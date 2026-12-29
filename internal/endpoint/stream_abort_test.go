@@ -27,6 +27,10 @@ func (r *lockedRecorder) AddRequest(q telemetry.Request) error {
 
 func (r *lockedRecorder) AddStep(telemetry.Step) error { return nil }
 
+func (r *lockedRecorder) SetSession(_, _, _ string, _ time.Time) error { return nil }
+
+func (r *lockedRecorder) SessionCwd(_, _ string) (string, error) { return "", nil }
+
 func (r *lockedRecorder) all() []telemetry.Request {
 	r.mu.Lock()
 	defer r.mu.Unlock()

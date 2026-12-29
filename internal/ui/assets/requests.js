@@ -45,9 +45,20 @@ export function providerName(recipe) {
   return { model: recipe, via: "", plan: false };
 }
 
+// folderName is a folder short enough for a row: the home directory as ~, and of a deep path the last two names, which
+// tell one worktree from another. "" is a folder that is not known.
+export function folderName(cwd) {
+  if (!cwd) return "folder not known";
+  const path = cwd.replace(/^(\/(home|Users)\/[^/]+|\/root)(?=\/|$)/, "~");
+  const parts = path.split("/");
+  return parts.length <= 3 ? path : `…/${parts.slice(-2).join("/")}`;
+}
+
+// clientCell is who asked and, when its session said so, the folder it asked from.
 function clientCell(r) {
   const { name, via } = clientLabel(r.client);
-  return `<td class="c-client" title="${esc(r.client)}">${esc(name)}${via ? ` <span class="via">via ${esc(via)}</span>` : ""}</td>`;
+  const folder = r.cwd ? `<span class="folder" title="${esc(`${r.cwd}${r.session ? `\nSession ${r.session}` : ""}`)}">${esc(folderName(r.cwd))}</span>` : "";
+  return `<td class="c-client${folder ? " in" : ""}" title="${esc(r.client)}">${esc(name)}${via ? ` <span class="via">via ${esc(via)}</span>` : ""}${folder}</td>`;
 }
 
 // modelCell is the model a request went to: a Local model with its colour and effort level; a Provider call with an open
@@ -76,6 +87,8 @@ function detailRow(r, cols) {
   return `<tr class="req-detail"><td colspan="${cols}"><dl>` +
     item("Request ID", esc(r.request_id || "not recorded"), "mono sel") +
     item("Client", `${esc(name)}${via ? ` via ${esc(via)}` : ""}`) +
+    (r.cwd ? item("Folder", esc(r.cwd), "mono sel") : "") +
+    (r.session ? item("Session", esc(r.session), "mono sel") : "") +
     item("Pool", esc(pool)) +
     item("Tokens", `${num0(r.prompt_tokens)} in · ${num0(r.cached_tokens)} cached · ${num0(r.output_tokens)} out`) +
     item("Speed", esc(speeds)) +

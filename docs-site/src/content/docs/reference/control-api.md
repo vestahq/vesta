@@ -371,6 +371,10 @@ Deployment, `answers`, `failed`, `last_tps` and the spreads `tps` (tokens/s) and
 the median and the quartiles, overall and per bucket of `trend_t` (`tps_at`, `ttft_at`, `trend_step` seconds apart). `providers`
 adds up the calls Harnesses reported, per model.
 
+An entry of `users` also has `cwd`, the folder its Harness sessions run in, `""` when they did not say, and `folders` counts the
+`sessions` of each `{client, cwd}`. `?cwd=` next to `?client=` keeps one folder in `models`, and in `GET /requests` with `?from=` and
+`?to=`; an empty `cwd` keeps the requests whose folder is not known. A Request has `session` and `cwd` too.
+
 ### `POST /berth/start`
 
 Starts the berthd user service and replies `{"berth_down": ""}` once it answers, or 502 with why it did not. The web UI's
@@ -498,5 +502,5 @@ cards), `GET /v1/vesta/measured` (its measured speeds), `GET /v1/vesta/weights/<
 verified files of its weights store, served only when `host.json` sets `serve_weights`, to peers' keys, never a Client's;
 the `peers` weights source reads it), `POST /v1/vesta/choose` (`{role}`, and optionally `shape: {tools, tokens}`, the step's shape, for a Pool's step Strategy) and `POST /v1/vesta/report` (omp's
 extension; a report names the call's `model`, `outcome` and tokens, the `role` it was made for, the omp `session` id and `cwd` it belongs to, the `pool` and `member`
-Vesta chose and, when the owner put another model in their place, `override` as `picked` or `off`) and `/v1/vesta/control/{route}`, which serves the web UI's control routes to another Host. Every control
+Vesta chose and, when the owner put another model in their place, `override` as `picked` or `off`), `POST /v1/vesta/session` (`{session, cwd}`: the folder one of the calling Client's sessions runs in, which its requests with that id in `X-Session-Id` are then recorded with; 204) and `/v1/vesta/control/{route}`, which serves the web UI's control routes to another Host. Every control
 route there answers with `X-Vesta-Control` so a 404 from the route is told from an older `vesta` that has none.

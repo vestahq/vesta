@@ -11,7 +11,7 @@ import { axes, claimSpans, groupGap, groupText, keyIndex, markerFor, markerGroup
 import { WAIT_STEPS, barText, bucketAt, clusterEvents, clusterText, headline, layers, mergeProviders, rangeText, shareText, spanText, ticks, users, waitText, waitTop } from "./activitydata.js";
 import { WINDOW_SECONDS, compact, esc, num, seconds, unixSec } from "./format.js";
 import { DEDICATED, isNone } from "./memory.js";
-import { clientLabel, providerName } from "./requests.js";
+import { clientLabel, folderName, providerName } from "./requests.js";
 
 const GPU_HEIGHT = 190;
 const TREND_HEIGHT = 190;
@@ -19,6 +19,7 @@ const DRAG_PX = 8; // a press that moves less is a click
 const EVENT_GAP = 44; // pixels between event markers: each is a touch target
 const DRILL_LIMIT = 200; // as GET /requests?limit= gives at most
 const USERS_SHOWN = 4;
+const FOLDERS_SHOWN = 3; // under each Client
 const MIN_ZOOM = 120; // seconds
 const SHAPES = ["circle", "diamond", "triangle", "square"]; // a Host's, on the trends
 // How often a window on screen is read again, and how soon after a request finishes, in ms.
@@ -65,7 +66,7 @@ const PANELS = `
   <div class="panel-head"><h2 tabindex="-1" class="act-h"></h2></div>
   <p class="act-about"></p>
   <div class="act-hosts"></div>
-  <p class="act-foot fine">The load of each moment is split evenly over the requests running then: a card has one load, so this is worked out, not measured. A request names its Client, not the session or folder it came from.</p>
+  <p class="act-foot fine">The load of each moment is split evenly over the requests running then: a card has one load, so this is worked out, not measured. A folder is where omp said its session runs; other Harnesses do not say.</p>
 </section>
 <div class="act-trends">
   <section class="card panel" data-trend="tps">
@@ -138,7 +139,7 @@ export function createActivity(root, { onDrill, toTable }) {
     metric: "load",
     zoom: null, // {from, to}: the range on screen, null for the whole window
     sel: null, // {from, to}: the bars picked within it
-    iso: { host: "", client: "", model: "" },
+    iso: { host: "", client: "", cwd: null, model: "" }, // cwd is a folder of client's, "" the ones not known, null any
     hoverT: null,
     still: false, // a chart is being drawn again: its cursor hook is not the pointer
     drill: null,
@@ -173,14 +174,14 @@ export function createActivity(root, { onDrill, toTable }) {
   // ---- reading ----
 
   const queryOf = () => (st.zoom ? null : `window=${st.win}`);
-  const viewKey = () => `${st.win}|${st.zoom?.from}|${st.zoom?.to}|${st.iso.client}`;
+  const viewKey = () => [st.win, st.zoom?.from, st.zoom?.to, st.iso.client, st.iso.cwd].join("|") + (st.iso.cwd === null);
 
   // read asks a Host for what is on screen; show draws the reply unless the view moved on meanwhile.
   async function read(name) {
     const h = byName(name);
     const key = viewKey();
     const range = queryOf() ?? `from=${Math.floor(st.zoom.from + h.offset)}&to=${Math.ceil(st.zoom.to + h.offset)}`;
-    const client = st.iso.client ? `&client=${encodeURIComponent(st.iso.client)}` : "";
+    const client = (st.iso.client ? `&client=${encodeURIComponent(st.iso.client)}` : "") + (st.iso.cwd === null ? "" : `&cwd=${encodeURIComponent(st.iso.cwd)}`);
     const [data, events] = await Promise.all([
       getOn(h.peer, `/activity?${range}${client}`).then((r) => r.data, (err) => {
         if (err.status === 404 || err.code === "outdated") throw new ApiError(err.status, `${h.label} runs an older vesta, update it to see its charts`, err.code);
@@ -249,7 +250,7 @@ export function createActivity(root, { onDrill, toTable }) {
   // drill reads the requests behind the picked range and names, and tells the owner of the table.
   async function drill() {
     const seq = ++st.drillSeq;
-    const { host, client, model } = st.iso;
+    const { host, client, cwd, model } = st.iso;
     const range = st.sel ?? st.zoom;
     if (!range && !host && !client && !model) {
       st.drill = null;
@@ -258,19 +259,20 @@ export function createActivity(root, { onDrill, toTable }) {
       return;
     }
     const [from, to] = range ? [range.from, range.to] : xRange();
-    const names = [client && clientName(client), model, host].filter(Boolean).join(" · ");
+    const names = [client && clientName(client), cwd !== null && folderName(cwd), model, host].filter(Boolean).join(" · ");
     const title = [range ? rangeText(from, to) : `Last ${WINDOW_NAMES[st.win]}`, names].filter(Boolean).join(" · ");
     st.drill = { title, rows: st.drill?.title === title ? st.drill.rows : [], more: false, loading: true, error: "" };
     paintBar();
     onDrill(st.drill);
     const asks = [];
     for (const h of live()) {
-      if (host && h.name !== host) continue;
+      if (host && h.name !== host || cwd !== null && !h.data.folders) continue; // an older vesta knows no folders
       const alias = aliasOn(h);
       const deps = model ? [...new Set(h.data.users.map((u) => u.deployment))].filter((d) => alias(d) === model) : [""];
       for (const d of deps) {
         const q = new URLSearchParams({ from: Math.floor(from + h.offset), to: Math.ceil(to + h.offset), limit: DRILL_LIMIT });
         if (client) q.set("client", client);
+        if (cwd !== null) q.set("cwd", cwd);
         if (d) q.set("deployment", d);
         asks.push(getOn(h.peer, `/requests?${q}`).then((r) => r.data.map((r) => ({ host: h.name, r }))));
       }
@@ -324,18 +326,32 @@ export function createActivity(root, { onDrill, toTable }) {
   }
 
   function isolate(what) {
-    const client = st.iso.client;
     for (const [k, v] of Object.entries(what)) st.iso[k] = st.iso[k] === v ? "" : v;
-    if (st.iso.client !== client) reloadAll(); // the trends are of one Client's answers then
     paint();
     drill();
+  }
+
+  // showClient leaves a Client's requests alone on the page, or the ones of its folder cwd; "" is every Client.
+  function showClient(client, cwd = null) {
+    st.iso.client = client;
+    st.iso.cwd = cwd;
+    reloadAll(); // the trends are of its answers only then
+    paint();
+    drill();
+  }
+
+  // isolateClient is a press on a Client or a folder in the list. One that is alone already goes a step back: a folder to
+  // its whole Client, a Client to everyone.
+  function isolateClient(client, cwd = null) {
+    if (st.iso.client !== client || st.iso.cwd !== cwd) showClient(client, cwd);
+    else showClient(cwd === null ? "" : client);
   }
 
   function reset() {
     const again = st.zoom || st.iso.client;
     st.zoom = st.sel = null;
     unhover();
-    st.iso = { host: "", client: "", model: "" };
+    st.iso = { host: "", client: "", cwd: null, model: "" };
     if (again) reloadAll();
     paint();
     drill();
@@ -349,11 +365,12 @@ export function createActivity(root, { onDrill, toTable }) {
   };
 
   function paintBar() {
-    const { host, client, model } = st.iso;
+    const { host, client, cwd, model } = st.iso;
     const range = st.sel ?? st.zoom;
     const chips = [];
     const chip = (k, v, label) => chips.push(`<button type="button" class="act-chip" data-k="iso-${k}" data-drop="${k}" title="Show the others again">${esc(label)}<span aria-hidden="true">×</span><span class="sr">, show the others again</span></button>`);
     if (client) chip("client", client, clientName(client));
+    if (cwd !== null) chip("cwd", cwd, folderName(cwd));
     if (model) chip("model", model, model);
     if (host) chip("host", host, host);
     const on = Boolean(range || chips.length);
@@ -518,7 +535,7 @@ export function createActivity(root, { onDrill, toTable }) {
     } else {
       const alias = aliasOn(h);
       const by = d.users.filter((u) => u.load[i] >= 0.5).sort((a, b) => b.load[i] - a.load[i]);
-      for (const u of by.slice(0, 5)) rows.push(`${swatch(h, alias(u.deployment))}${esc(clientName(u.client))} <span class="fsub">${esc(alias(u.deployment))}</span> <b>${Math.round(u.load[i])}%</b>`);
+      for (const u of by.slice(0, 5)) rows.push(`${swatch(h, alias(u.deployment))}${esc(clientName(u.client))} <span class="fsub">${u.cwd ? `${esc(folderName(u.cwd))} · ` : ""}${esc(alias(u.deployment))}</span> <b>${Math.round(u.load[i])}%</b>`);
       if (d.outside[i] >= 0.5) rows.push(`${OUTSIDE}Outside Vesta <b>${Math.round(d.outside[i])}%</b>`);
       if (!rows.length) rows.push("Idle");
     }
@@ -584,16 +601,25 @@ export function createActivity(root, { onDrill, toTable }) {
     const d = h.data;
     const list = d ? users(d, st.sel && { from: st.sel.from + h.offset, to: st.sel.to + h.offset }) : [];
     const shown = h.allUsers ? list : list.filter((u, i) => i < USERS_SHOWN || !u.client);
-    const rows = shown.map((u) => {
-      const alias = aliasOn(h);
-      const models = [...new Set(u.deployments.map(alias))];
-      const body = `<span class="au-name">${u.client ? esc(u.name) : `${OUTSIDE}${esc(u.name)}`}${u.via ? ` <span class="fsub">via ${esc(u.via)}</span>` : ""}${u.running ? `<span class="au-now">${u.running} running now</span>` : ""}</span>` +
+    // row is one line of the list: a Client's, a folder's of the Client c, or what came from outside.
+    const row = (u, c) => {
+      const models = [...new Set(u.deployments.map(aliasOn(h)))];
+      const count = (n, what) => (n ? `${num(n)} ${what}${n === 1 ? "" : "s"}` : "");
+      const who = !u.client && !c;
+      const body = `<span class="au-name"${u.cwd ? ` title="${esc(u.cwd)}"` : ""}>${who ? OUTSIDE : ""}${esc(u.name)}${u.via ? ` <span class="fsub">via ${esc(u.via)}</span>` : ""}${u.running ? `<span class="au-now">${u.running} running now</span>` : ""}</span>` +
         `<span class="au-bar" aria-hidden="true"><span style="width:${Math.max(u.share * 100, 0.6)}%"></span></span>` +
         `<b class="au-share num">${shareText(u.share)}</b>` +
-        `<span class="au-more num">${esc([`${spanText(u.work)} of work`, u.requests ? `${num(u.requests)} request${u.requests === 1 ? "" : "s"}` : "", u.client ? models.join(", ") : "no Vesta request was running"].filter(Boolean).join(" · "))}</span>`;
-      return u.client
-        ? `<li><button type="button" class="au" data-k="u-${esc(u.client)}" data-iso-client="${esc(u.client)}" aria-pressed="${st.iso.client === u.client}">${body}</button></li>`
-        : `<li><div class="au">${body}</div></li>`;
+        `<span class="au-more num">${esc([`${spanText(u.work)} of work`, count(u.sessions, "session"), count(u.requests, "request"), who ? "no Vesta request was running" : models.join(", ")].filter(Boolean).join(" · "))}</span>`;
+      if (who) return `<div class="au">${body}</div>`;
+      if (!c) return `<button type="button" class="au" data-k="u-${esc(u.client)}" data-iso-client="${esc(u.client)}" aria-pressed="${st.iso.client === u.client && st.iso.cwd === null}">${body}</button>`;
+      return `<button type="button" class="au sub" data-k="f-${esc(c.client)}-${esc(u.cwd)}" data-iso-client="${esc(c.client)}" data-iso-cwd="${esc(u.cwd)}" aria-pressed="${st.iso.client === c.client && st.iso.cwd === u.cwd}">${body}</button>`;
+    };
+    const rows = shown.map((u) => {
+      const all = h.allFolders.has(u.client);
+      const folders = all ? u.folders : u.folders.slice(0, FOLDERS_SHOWN);
+      const rest = u.folders.length - FOLDERS_SHOWN;
+      const more = rest > 0 ? `<li><button type="button" class="link-btn au-folders" data-k="mf-${esc(u.client)}" data-more-folders="${esc(u.client)}">${all ? "Show fewer folders" : `Show ${rest} more folder${rest === 1 ? "" : "s"}`}</button></li>` : "";
+      return `<li>${row(u)}${folders.length ? `<ul aria-label="${esc(`${clientName(u.client)} by folder`)}">${folders.map((f) => `<li>${row(f, u)}</li>`).join("")}${more}</ul>` : ""}</li>`;
     });
     const more = list.length > shown.length || h.allUsers ? `<button type="button" class="link-btn" data-k="more" data-more>${h.allUsers ? "Show fewer" : `Show ${list.length - shown.length} more`}</button>` : "";
     put(box, rows.length ? `<h3 class="label">${st.sel ? "Who used it then" : "Who used it"}</h3><ul>${rows.join("")}</ul>${more}` : "");
@@ -824,13 +850,20 @@ export function createActivity(root, { onDrill, toTable }) {
       st.metric = d.metric;
       paint();
     } else if (d.isoHost) isolate({ host: d.isoHost });
-    else if (d.isoClient) isolate({ client: d.isoClient });
+    else if ("isoCwd" in d) isolateClient(d.isoClient, d.isoCwd);
+    else if (d.isoClient) isolateClient(d.isoClient);
     else if (d.isoModel) isolate(d.alsoHost ? { model: d.isoModel, host: d.alsoHost } : { model: d.isoModel });
+    else if (d.drop === "client") showClient("");
+    else if (d.drop === "cwd") showClient(st.iso.client);
     else if (d.drop) isolate({ [d.drop]: st.iso[d.drop] });
     else if (d.events) {
       const h = byName(b.closest("[data-ah]").dataset.ah);
       h.openEvents = h.openEvents === d.events ? "" : d.events;
       paintEvents(h);
+    } else if ("moreFolders" in d) {
+      const h = byName(b.closest("[data-ah]").dataset.ah);
+      if (!h.allFolders.delete(d.moreFolders)) h.allFolders.add(d.moreFolders);
+      paintUsers(h);
     } else if ("more" in d) {
       const h = byName(b.closest("[data-ah]").dataset.ah);
       h.allUsers = !h.allUsers;
@@ -861,7 +894,7 @@ export function createActivity(root, { onDrill, toTable }) {
     st.trends = { tps: null, ttft: null };
     st.hosts = [];
     st.zoom = st.sel = st.hoverT = st.drill = null;
-    st.iso = { host: "", client: "", model: "" };
+    st.iso = { host: "", client: "", cwd: null, model: "" };
     st.drillSeq++;
     onDrill(null);
   }
@@ -874,7 +907,7 @@ export function createActivity(root, { onDrill, toTable }) {
     setHosts(hosts) {
       clear();
       st.hosts = hosts.map((h) => ({ state: "loading", offset: 0, mem: DEDICATED, aliases: new Map(), note: "", down: "", ...h,
-        data: null, events: [], sample: null, error: "", seq: 0, readAt: 0, busy: false, dirty: false, chart: null, openEvents: "", allUsers: false }));
+        data: null, events: [], sample: null, error: "", seq: 0, readAt: 0, busy: false, dirty: false, chart: null, openEvents: "", allUsers: false, allFolders: new Set() }));
       $(".act-hosts").innerHTML = st.hosts.map((h) => hostHTML(h, st.hosts.length > 1)).join("");
       for (const h of st.hosts) h.el = root.querySelector(`[data-ah="${CSS.escape(h.name)}"]`);
       paint();

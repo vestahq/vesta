@@ -50,13 +50,19 @@ Host of the Fleet that answers, and says which one did not so the command can be
   middle half of them, per model.
 
 One crosshair runs through all the charts and every number follows it. Drag along a chart to zoom in. Press a bar, a
-Client, a model or a Host to see only that, and the table lists the requests behind it; the bar over the charts says what
+Client, a folder, a model or a Host to see only that, and the table lists the requests behind it; the bar over the charts says what
 is picked and has the way back. With the keyboard, the arrow keys walk a chart, Enter lists a bar's requests, Shift with an
 arrow takes in more bars, Enter again zooms in and Escape goes back.
 
 Who the load was for is worked out, not measured, since a card reports one load: Vesta splits the load of each moment
-evenly over the requests an engine was serving then. A request names its Client (the key it came with), not the Harness
-session or the folder it came from, so the page cannot say which of several omp sessions it was.
+evenly over the requests an engine was serving then.
+
+Under omp, "Who used it" lists the folders its sessions ran in, which says which project the load was for; Recent
+requests names the folder too, and an opened row the session. omp's extension tells its own Host the folder when a session
+starts, so run `vesta clients sync` after an update and restart the omp sessions that are open. *Folder not known* is a request
+from before that, or one omp makes outside a session (the title it gives a conversation). The other Harnesses do not say
+a folder and stay named by their Client. The paths are kept in this Host's telemetry database and sent only to your own
+Hosts, with the requests forwarded there: never to an engine, a Provider or a Registry.
 
 The requests table filters by Local or Provider, Host and Pool,
 shows the newest 20 and 20 more on request, and opens a row to its detail: the request id, the Client and the Host that

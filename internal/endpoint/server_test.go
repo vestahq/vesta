@@ -84,6 +84,19 @@ func (m *fakeManager) SharedDuring(from, to time.Time) bool { return m.shared }
 type fakeRecorder struct {
 	reqs  []telemetry.Request
 	steps []telemetry.Step
+	cwds  map[[2]string]string // Client and session -> folder
+}
+
+func (r *fakeRecorder) SetSession(client, session, cwd string, _ time.Time) error {
+	if r.cwds == nil {
+		r.cwds = map[[2]string]string{}
+	}
+	r.cwds[[2]string{client, session}] = cwd
+	return nil
+}
+
+func (r *fakeRecorder) SessionCwd(client, session string) (string, error) {
+	return r.cwds[[2]string{client, session}], nil
 }
 
 func (r *fakeRecorder) AddStep(x telemetry.Step) error {
@@ -155,7 +168,7 @@ func newHarnessWith(upstream string, fl Fleet) *harness {
 		Catalog: cookbook.NewLive(testCatalog()),
 		Manager: mgr,
 		Keys: fakeKeys{
-			"key-omp":  {Name: "omp"},
+			"key-omp":  {Name: "omp", Harness: "omp"},
 			"key-web":  {Name: "deck", Harness: "web"},
 			"key-peer": {Name: "peer-vicuna", Harness: "peer"},
 		},

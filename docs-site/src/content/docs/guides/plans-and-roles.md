@@ -88,10 +88,11 @@ omp applies its claimed Roles by itself. `vesta clients sync` writes `extensions
   model you picked or with Vesta off names the Choice it displaced as an override (see
   [Was Vesta's choice right?](/docs/guides/pools/#was-vestas-choice-right)).
 
-The extension uses two endpoint routes with omp's Client key: `POST /v1/vesta/choose` (`{"role": "default"}`, answers
+The extension uses three endpoint routes with omp's Client key: `POST /v1/vesta/choose` (`{"role": "default"}`, answers
 the Role's Choice as `vesta roles` shows it, 404 for a Role the Cookbook does not claim for that Harness) and `POST
 /v1/vesta/report`. A report also names the omp session and directory the call belongs to (an id and a path, never
-content), which `vesta exam propose` reads.
+content), which `vesta exam propose` reads. A third, `POST /v1/vesta/session`, tells the Host which folder a session runs in
+when it starts, for [Telemetry](/docs/guides/web-ui/).
 
 The web UI's Roles view starts with the Plans card (what `vesta plans` shows: per Plan its quota used against Pace, what
 that does to its models in words, when the window resets and its ceiling, a stale reading marked), then shows, per

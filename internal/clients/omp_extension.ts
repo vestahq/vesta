@@ -4,8 +4,10 @@
 // it is spawned. A model the user picked (`--model`, `/model`) is left alone for the session, and a resumed session
 // keeps being managed: Vesta records its choice in the session, and /new keeps the model Vesta left. `/vesta off`
 // stops all of it for the process (the model stays as it is), `/vesta on` resumes and applies the Choice at once, and
-// `/vesta` alone toggles. It reports every call omp makes, never its content: a call to a cloud Provider, and for each
-// call the Role it was made for, the session and directory it belongs to, and whether the user put another model in place of Vesta's Choice (`override`), so
+// `/vesta` alone toggles. It tells Vesta, and only Vesta, which directory each session runs in when the session starts, so
+// Vesta can say which project a request to one of its models was for: omp sends the session's id with every such request.
+// It reports every call omp makes to a cloud Provider, never its content: the Role it was made for, the session and
+// directory it belongs to, and whether the user put another model in place of Vesta's Choice (`override`), so
 // Vesta can measure how often its choice was kept. When Vesta does not answer within 300 ms, omp keeps the model its config gives
 // the Role and Vesta is not asked again for 30 s. The model is set for the session only: omp's config is never
 // changed.
@@ -81,6 +83,16 @@ export default function vesta(pi: ExtensionAPI) {
 	let held: string | undefined; // the model Vesta left the session on, or found it on when resumed
 	let picked = false; // the user chose the model: Vesta leaves the session alone until it ends
 	let unrecorded = false; // the session holds Vesta's model but not its Choice entry (a /new that kept the model)
+	let declared = ""; // the session and directory Vesta was last told
+
+	// declare tells Vesta which directory the session runs in, once per session and directory; a subagent has a session
+	// of its own. One that Vesta did not take is told again before the next prompt.
+	async function declare(ctx: ExtensionContext) {
+		const body = { session: ctx.sessionManager.getSessionId(), cwd: ctx.sessionManager.getCwd() };
+		const now = JSON.stringify(body);
+		if (now === declared || Date.now() < quietUntil) return;
+		if ((await post("/vesta/session", body, CHOOSE_MS, false))?.ok) declared = now;
+	}
 
 	// begin starts the main session's state: empty for a new session; for a resumed one, Vesta's recorded Choice,
 	// unless the user picked a model after it (a model_change entry later than the record). A new session (keep) has no
@@ -148,16 +160,23 @@ export default function vesta(pi: ExtensionAPI) {
 		if (switched) ctx.ui.notify(`Vesta: ${c.model} (${c.why})`, "info");
 	}
 
-	pi.on("session_start", (_event, ctx) => (begin(ctx), decide(ctx)));
-	pi.on("session_switch", (event, ctx) => {
-		if (ctx.agent.kind !== "main") return;
-		if (event.reason !== "resume") return (begin(ctx, event.reason === "new" ? "new" : undefined), decide(ctx));
+	pi.on("session_start", (_event, ctx) => (begin(ctx), Promise.all([declare(ctx), decide(ctx)])));
+	pi.on("session_branch", (_event, ctx) => declare(ctx));
+	pi.on("session_switch", async (event, ctx) => {
+		if (ctx.agent.kind !== "main") return declare(ctx);
+		if (event.reason !== "resume") {
+			begin(ctx, event.reason === "new" ? "new" : undefined);
+			await Promise.all([declare(ctx), decide(ctx)]);
+			return;
+		}
 		// The model now is the old session's: decide waits for the next prompt, when omp has restored the resumed one's.
 		begin(ctx, "resume");
 		ctx.ui.setStatus("vesta", undefined);
+		await declare(ctx);
 	});
 	pi.on("session_compact", (_event, ctx) => decide(ctx));
 	pi.on("before_agent_start", async (_event, ctx) => {
+		await declare(ctx);
 		const used = ctx.getContextUsage()?.tokens;
 		if (typeof used === "number" && used < SHORT_CONTEXT) await decide(ctx);
 	});

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { barText, bucketAt, clusterEvents, clusterText, headline, layers, mergeProviders, rangeText, shareText, spanText, ticks, users, waitText, waitTop } from "../assets/activitydata.js";
-import { drillHTML } from "../assets/requests.js";
+import { barText, bucketAt, clusterEvents, clusterText, folderNames, headline, layers, mergeProviders, rangeText, shareText, spanText, ticks, users, waitText, waitTop } from "../assets/activitydata.js";
+import { drillHTML, folderName, requestRow } from "../assets/requests.js";
 
 const GIB = 1024 ** 3;
 const T0 = new Date(2026, 11, 28, 14, 0).getTime() / 1000; // local time, as the page writes it
@@ -136,4 +136,54 @@ test("the table's line says what it lists, escaped, and when it is not all of it
   assert.match(drillHTML(d), /28 Dec · &lt;b&gt;<\/b> <span class="num">2 requests</);
   assert.match(drillHTML({ ...d, more: true }), /the newest 2 requests/);
   assert.match(drillHTML({ ...d, rows: [], error: "gone" }), /Could not read them: gone/);
+});
+
+const A = "/home/me/src/atlas";
+const use = (cwd, deployment, load_s, load, requests = 1) => ({ client: "omp", cwd, deployment, requests, running: 0, load_s, load });
+// omp from two folders and one not known, exam beside it.
+const placed = (over = {}) => reply({
+  outside_s: 0, outside: [0, 0, 0, 0],
+  users: [use(A, "m-big", 900, [60, 40, 0, 0], 5), use(A, "m-small", 90, [0, 10, 0, 0], 2), use("/home/me/w/atlas/login", "m-big", 180, [20, 0, 0, 0], 4), use("", "m-big", 30, [0, 3.3, 0, 0], 3),
+    { client: "exam", deployment: "m-big", requests: 1, running: 0, load_s: 300, load: [0, 0, 0, 33.3] }],
+  folders: [{ client: "omp", cwd: A, sessions: 3 }, { client: "omp", cwd: "/home/me/w/atlas/login", sessions: 1 }],
+  ...over,
+});
+
+test("a Client's folders are its own load split again, with what is not known named so", () => {
+  const [omp, exam] = users(placed());
+  assert.deepEqual(omp.folders.map((f) => [f.name, f.cwd, f.work, f.requests, f.sessions]), [
+    ["~/src/atlas", A, 990, 7, 3], ["…/atlas/login", "/home/me/w/atlas/login", 180, 4, 1], ["folder not known", "", 30, 3, null]]);
+  assert.ok(Math.abs(omp.folders.reduce((s, f) => s + f.share, 0) - omp.share) < 1e-9, "shares of the same whole");
+  assert.deepEqual(exam.folders, [], "a Harness that says nothing stays named by its Client");
+  assert.deepEqual(users(reply())[0].folders, [], "as does every Client of a Host on an older vesta");
+  const [then] = users(placed(), { from: T0, to: T0 + 900 });
+  assert.deepEqual(then.folders.map((f) => [f.name, f.work, f.requests, f.sessions]), [["~/src/atlas", 540, null, null], ["…/atlas/login", 180, null, null]]);
+});
+
+test("the headline names the folder most of the first Client's load came from, when one did", () => {
+  assert.match(headline(placed(), T0 + 3600), /omp asked for 80% of that, mostly from ~\/src\/atlas\./);
+  assert.match(headline(placed({ users: [use(A, "m-big", 900, [60, 40, 0, 0])] }), T0 + 3600), /omp asked for nearly all of that, all from ~\/src\/atlas\./);
+  assert.match(headline(placed({ users: [use(A, "m-big", 400, [60, 0, 0, 0]), use("", "m-big", 500, [60, 0, 0, 0])] }), T0 + 3600), /omp asked for nearly all of that\./, "not a smaller part");
+});
+
+test("a folder alone brings its load to the bottom whole and fades the rest of its Client", () => {
+  const at = (cwd) => layers(placed(), "load", aliasOf, { client: "omp", cwd }).map((l) => [l.alias, l.dim, l.vals[0], l.vals[1]]);
+  assert.deepEqual(at(A), [["big", false, 60, 40], ["small", false, 0, 10], ["big", true, 20, 3.3]]);
+  assert.deepEqual(at("")[0], ["big", false, 0, 3.3]);
+  assert.deepEqual(at(null)[0], ["big", false, 80, 43.3], "null is any folder");
+});
+
+test("a folder's name is short, and whole where two would read the same", () => {
+  assert.deepEqual(["/home/me/src/atlas", "/Users/me", "/root/x", "/home/me/w/atlas/login", "/srv/app", "/srv/a/b/c", "/homework/a", ""].map(folderName),
+    ["~/src/atlas", "~", "~/x", "…/atlas/login", "/srv/app", "…/b/c", "/homework/a", "folder not known"]);
+  const names = folderNames(["/home/me/w/atlas/login", "/home/me/old/atlas/login", "/home/me/src"]);
+  assert.deepEqual([...names.values()], ["/home/me/w/atlas/login", "/home/me/old/atlas/login", "~/src"]);
+});
+
+test("a request's row says the folder it came from, escaped, and nothing when it is not known", () => {
+  const r = { id: 1, at: "2026-12-28T14:00:00Z", client: "omp", deployment: "m", recipe: "c/m", api: "chat", status: 200, outcome: "ok", prompt_tokens: 1, cached_tokens: 0, output_tokens: 1 };
+  const row = requestRow({ ...r, session: "s-1", cwd: "/home/me/src/<b>" }, new Map(), { key: "h:1", open: true });
+  assert.match(row, /<span class="folder" title="\/home\/me\/src\/&lt;b&gt;\nSession s-1">~\/src\/&lt;b&gt;<\/span>/);
+  assert.match(row, /<dt>Folder<\/dt><dd class="mono sel">\/home\/me\/src\/&lt;b&gt;<\/dd>.*<dt>Session<\/dt><dd class="mono sel">s-1</);
+  assert.doesNotMatch(requestRow({ ...r, session: "", cwd: "" }, new Map(), { key: "h:1", open: true }), /folder|Folder|Session/);
 });

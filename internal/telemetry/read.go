@@ -211,22 +211,34 @@ func (s *Store) queryEvents(query string, args ...any) ([]StoredEvent, error) {
 // before 0 means no bound. The caller clamps limit.
 func (s *Store) Requests(host string, limit int, before int64) ([]StoredRequest, error) {
 	return s.queryRequests(`SELECT id, at, host, deployment, recipe, client, api, status, outcome, prompt_tokens,
-		cached_tokens, output_tokens, ttft_ms, duration_ms, prefill_tps, decode_tps, draft_offered, draft_accepted, effort, pool, pool_reason, pool_why, request_id, pool_class, pool_dropped, shared
+		cached_tokens, output_tokens, ttft_ms, duration_ms, prefill_tps, decode_tps, draft_offered, draft_accepted, effort, pool, pool_reason, pool_why, request_id, pool_class, pool_dropped, shared, session, cwd
 		FROM requests WHERE host = ? AND (? = 0 OR id < ?) ORDER BY id DESC LIMIT ?`, host, before, before, limit)
 }
 
 // RequestsSince returns up to limit of host's requests at or after since, newest first.
 func (s *Store) RequestsSince(host string, since time.Time, limit int) ([]StoredRequest, error) {
 	return s.queryRequests(`SELECT id, at, host, deployment, recipe, client, api, status, outcome, prompt_tokens,
-		cached_tokens, output_tokens, ttft_ms, duration_ms, prefill_tps, decode_tps, draft_offered, draft_accepted, effort, pool, pool_reason, pool_why, request_id, pool_class, pool_dropped, shared
+		cached_tokens, output_tokens, ttft_ms, duration_ms, prefill_tps, decode_tps, draft_offered, draft_accepted, effort, pool, pool_reason, pool_why, request_id, pool_class, pool_dropped, shared, session, cwd
 		FROM requests WHERE host = ? AND at >= ? ORDER BY id DESC LIMIT ?`, host, since.UnixMilli(), limit)
 }
 
-// ServedFilter picks requests an engine served: Client and Deployment "" stand for any, and Before is a row id the rows
-// must be below, 0 for no bound.
+// Who narrows requests to the ones of one Client, "" for any, and to the ones of one folder: nil for any, "" for the
+// ones whose folder is not known.
+type Who struct {
+	Client string
+	Cwd    *string
+}
+
+// is reports whether a request of client from cwd is one of w's.
+func (w Who) is(client, cwd string) bool {
+	return (w.Client == "" || w.Client == client) && (w.Cwd == nil || *w.Cwd == cwd)
+}
+
+// ServedFilter picks requests an engine served: Deployment "" stands for any, and Before is a row id the rows must be
+// below, 0 for no bound.
 type ServedFilter struct {
-	From, To   time.Time
-	Client     string
+	From, To time.Time
+	Who
 	Deployment string
 	Before     int64
 }
@@ -235,16 +247,16 @@ type ServedFilter struct {
 // before From that was still running then is among them, newest first.
 func (s *Store) Served(host string, f ServedFilter, limit int) ([]StoredRequest, error) {
 	return s.queryRequests(`SELECT id, at, host, deployment, recipe, client, api, status, outcome, prompt_tokens,
-		cached_tokens, output_tokens, ttft_ms, duration_ms, prefill_tps, decode_tps, draft_offered, draft_accepted, effort, pool, pool_reason, pool_why, request_id, pool_class, pool_dropped, shared
+		cached_tokens, output_tokens, ttft_ms, duration_ms, prefill_tps, decode_tps, draft_offered, draft_accepted, effort, pool, pool_reason, pool_why, request_id, pool_class, pool_dropped, shared, session, cwd
 		FROM requests WHERE host = ? AND api <> 'provider' AND deployment <> '' AND at < ? AND at + duration_ms > ?
-		AND (? = '' OR client = ?) AND (? = '' OR deployment = ?) AND (? = 0 OR id < ?) ORDER BY id DESC LIMIT ?`,
-		host, f.To.UnixMilli(), f.From.UnixMilli(), f.Client, f.Client, f.Deployment, f.Deployment, f.Before, f.Before, limit)
+		AND (? = '' OR client = ?) AND (? IS NULL OR cwd = ?) AND (? = '' OR deployment = ?) AND (? = 0 OR id < ?) ORDER BY id DESC LIMIT ?`,
+		host, f.To.UnixMilli(), f.From.UnixMilli(), f.Client, f.Client, f.Cwd, f.Cwd, f.Deployment, f.Deployment, f.Before, f.Before, limit)
 }
 
 // RequestsAfter returns up to readPage of host's requests with an id above id, oldest first.
 func (s *Store) RequestsAfter(host string, id int64) ([]StoredRequest, error) {
 	return s.queryRequests(`SELECT id, at, host, deployment, recipe, client, api, status, outcome, prompt_tokens,
-		cached_tokens, output_tokens, ttft_ms, duration_ms, prefill_tps, decode_tps, draft_offered, draft_accepted, effort, pool, pool_reason, pool_why, request_id, pool_class, pool_dropped, shared
+		cached_tokens, output_tokens, ttft_ms, duration_ms, prefill_tps, decode_tps, draft_offered, draft_accepted, effort, pool, pool_reason, pool_why, request_id, pool_class, pool_dropped, shared, session, cwd
 		FROM requests WHERE host = ? AND id > ? ORDER BY id LIMIT ?`, host, id, readPage)
 }
 
@@ -260,7 +272,8 @@ func (s *Store) queryRequests(query string, args ...any) ([]StoredRequest, error
 		var at int64
 		if err := rows.Scan(&x.ID, &at, &x.Host, &x.Deployment, &x.Recipe, &x.Client, &x.API, &x.Status, &x.Outcome,
 			&x.PromptTokens, &x.CachedTokens, &x.OutputTokens, &x.TTFTMS, &x.DurationMS, &x.PrefillTPS, &x.DecodeTPS,
-			&x.DraftOffered, &x.DraftAccepted, &x.Effort, &x.Pool, &x.PoolReason, &x.PoolWhy, &x.RequestID, &x.PoolClass, &x.PoolDropped, &x.Shared); err != nil {
+			&x.DraftOffered, &x.DraftAccepted, &x.Effort, &x.Pool, &x.PoolReason, &x.PoolWhy, &x.RequestID, &x.PoolClass, &x.PoolDropped, &x.Shared,
+			&x.Session, &x.Cwd); err != nil {
 			return nil, fmt.Errorf("telemetry: requests: %w", err)
 		}
 		x.At = time.UnixMilli(at)

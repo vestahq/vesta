@@ -45,11 +45,13 @@ type Keys interface {
 	List() []clients.Client
 }
 
-// Recorder receives one telemetry Request per proxied call, and one Step per call a Harness reports.
-// *telemetry.Store satisfies it.
+// Recorder receives one telemetry Request per proxied call, one Step per call a Harness reports, and the folder each
+// Harness session says it runs in. *telemetry.Store satisfies it.
 type Recorder interface {
 	AddRequest(q telemetry.Request) error
 	AddStep(x telemetry.Step) error
+	SetSession(client, session, cwd string, at time.Time) error
+	SessionCwd(client, session string) (string, error)
 }
 
 // Fleet lists the peers a request may be forwarded to. *fleet.Fleet satisfies it; nil means no peers.
@@ -150,6 +152,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+peerapi.Hello, s.hello)
 	mux.HandleFunc("POST "+peerapi.Choose, s.choose)
 	mux.HandleFunc("POST "+peerapi.Report, s.report)
+	mux.HandleFunc("POST "+peerapi.Session, s.session)
 	mux.HandleFunc("GET "+peerapi.Weights+"/{rest...}", s.shareWeights)
 	mux.HandleFunc(peerapi.ControlPrefix+"/", s.control)
 	return withRequestID(s.auth(jsonMuxErrors(mux)))

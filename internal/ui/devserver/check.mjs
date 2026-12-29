@@ -66,7 +66,7 @@ async function charts(p) {
   const slider = (sel = ".ah-chart") => root.locator(sel).evaluate((el) => ({ now: Number(el.getAttribute("aria-valuenow")), max: Number(el.getAttribute("aria-valuemax")), text: el.getAttribute("aria-valuetext") }));
   const table = () => p.evaluate(() => ({ head: document.getElementById("req-h").textContent, line: document.getElementById("req-drill").hidden ? "" : document.getElementById("req-drill").textContent, rows: document.querySelectorAll("#req-rows tr").length }));
   const settled = () => p.waitForFunction(() => !/Reading/.test(document.querySelector("#act-host .act-bar").textContent) && !document.querySelector('#act-host [aria-busy="true"]'), null, { timeout: 10000 });
-  check(/^At work \d+% of the time: .* asked for .* of that\./.test(await text(".ah-say")), `the GPU chart answers its question in words (${await text(".ah-say")})`);
+  check(/^At work \d+% of the time: .* asked for .* of that[,.]/.test(await text(".ah-say")), `the GPU chart answers its question in words (${await text(".ah-say")})`);
   const names = await root.locator(".ah-users .au-name").allTextContents();
   check(names.includes("dev-browser") && (names.includes("Outside Vesta") || (await root.locator("[data-more]").count()) > 0), `it lists who used the GPU (${names.join(", ")})`);
 
@@ -123,6 +123,21 @@ async function charts(p) {
   const clients = await p.locator("#req-rows .c-client").allTextContents();
   check((await client.getAttribute("aria-pressed")) === "true" && (await answers()) !== all && clients.length > 0 && clients.every((c) => c === "dev-browser"),
     `a Client alone has its own trends and requests (${all} / ${await answers()}; ${t.line})`);
+  await root.locator('[data-drop="client"]').click();
+  await settled();
+
+  // A folder of omp's alone, and back to all of omp with a second press.
+  const folder = root.locator('[data-iso-client="omp"][data-iso-cwd^="/"]').first();
+  const path = await folder.getAttribute("data-iso-cwd");
+  await folder.click();
+  await settled();
+  const from = await p.locator("#req-rows .c-client .folder").evaluateAll((list) => list.map((el) => el.title.split("\n")[0]));
+  t = await table();
+  check((await folder.getAttribute("aria-pressed")) === "true" && from.length === t.rows && t.rows > 0 && from.every((f) => f === path),
+    `a folder alone lists the requests of its sessions (${t.line})`);
+  await folder.click();
+  await settled();
+  check((await root.locator('[data-drop="cwd"]').count()) === 0 && (await root.locator('[data-iso-client="omp"]').first().getAttribute("aria-pressed")) === "true", "a second press shows the whole Client");
   await root.locator('[data-drop="client"]').click();
   await settled();
 

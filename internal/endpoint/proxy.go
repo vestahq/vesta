@@ -90,6 +90,7 @@ func (s *Server) proxyFor(api, want string, apply applyFunc) http.HandlerFunc {
 		if step != nil {
 			q.PoolClass, q.PoolDropped = string(step.Class), stepDropped(step)
 		}
+		q.Session, q.Cwd = s.sessionOf(r, client)
 		if p := cands[0].target.Peer; p != nil && pool == "" {
 			s.forwardPeer(w, r, *p, client, rb.raw, q)
 			return
@@ -231,7 +232,7 @@ func (s *Server) acquireMember(w http.ResponseWriter, r *http.Request, cands []c
 	var refused *peerRefusal // the first answer a peer gave without serving, for when no member takes the request
 	for _, c := range cands {
 		if p := c.target.Peer; p != nil {
-			served, refusal := s.forwardPool(w, r, c, *p, client, rb, pool)
+			served, refusal := s.forwardPool(w, r, c, *p, client, rb, *q)
 			if served {
 				return h, true
 			}
@@ -271,7 +272,7 @@ func (s *Server) acquireMember(w http.ResponseWriter, r *http.Request, cands []c
 		// a Pool has its members for that.
 		if pool == "" && client.Harness != "peer" && deploy.IsCardContested(h.err) {
 			for _, f := range s.contestedFallbacks(r.Context(), c.target.Offer, needsOf(rb.object()), h.err.Error()) {
-				if served, _ := s.forwardPool(w, r, f, *f.target.Peer, client, rb, ""); served {
+				if served, _ := s.forwardPool(w, r, f, *f.target.Peer, client, rb, *q); served {
 					h.release()
 					return h, true
 				}
@@ -381,7 +382,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, client clients.
 		up.Header.Set("Authorization", "Bearer "+st.Key)
 	}
 	setForwardedFor(up.Header, r, client)
-	defer s.deps.Live.Begin(telemetry.InFlight{At: q.At, Client: q.Client, Deployment: q.Deployment})()
+	defer s.deps.Live.Begin(telemetry.InFlight{At: q.At, Client: q.Client, Deployment: q.Deployment, Session: q.Session, Cwd: q.Cwd})()
 
 	sent := time.Now() // TTFT is measured from the engine call, not from the handler start
 	res, err := s.upstream.Do(up)
@@ -512,11 +513,12 @@ var hopHeaders = []string{"Connection", "Keep-Alive", "Proxy-Authorization", "Pr
 	"Transfer-Encoding", "Upgrade", "Expect"}
 
 // upstreamHeader copies r's headers for a request to an engine or peer, less the hop-by-hop headers, the caller's
-// credentials, the body length and encoding (both are set again by the transport), and any header in drop.
+// credentials, the body length and encoding (both are set again by the transport), the session headers of a peer (an
+// engine has no use for a folder, and only this Host tells a peer one), and any header in drop.
 func upstreamHeader(r *http.Request, drop ...string) http.Header {
 	h := r.Header.Clone()
 	stripHop(h)
-	for _, name := range []string{"Authorization", "x-api-key", "Content-Length", "Accept-Encoding"} {
+	for _, name := range []string{"Authorization", "x-api-key", "Content-Length", "Accept-Encoding", sessionHeader, cwdHeader} {
 		h.Del(name)
 	}
 	for _, name := range drop {

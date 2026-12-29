@@ -11,6 +11,8 @@ type InFlight struct {
 	At         time.Time
 	Client     string
 	Deployment string
+	Session    string // the Harness session and its folder, as in Request
+	Cwd        string
 }
 
 // Live keeps the requests in flight, so load they cause is not taken for another program's until they end. The zero
