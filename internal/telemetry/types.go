@@ -87,6 +87,10 @@ type Request struct {
 	// Shared is true when more than one Deployment held the card at any point during the request (a Group, ADR 0021):
 	// its speed is not the model's own, so speeds and peaks leave it out.
 	Shared bool `json:"shared"`
+	// Session is the Harness session the request was made in and Cwd the folder that session runs in, "" when the Harness
+	// did not say (or the row was made before the columns). Neither is content, and neither leaves the owner's Hosts.
+	Session string `json:"session"`
+	Cwd     string `json:"cwd"`
 }
 
 // Override reasons: the values of Step.Override.

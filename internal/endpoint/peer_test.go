@@ -42,7 +42,7 @@ func cubeFleet(url string, withToken bool) fakeFleet {
 
 // peerReq is what vicuna's endpoint received.
 type peerReq struct {
-	auth, apiKey, origin, path, body, forwardedFor string
+	auth, apiKey, origin, path, body, forwardedFor, session, cwd string
 }
 
 // peerEndpoint stands in for vicuna's endpoint: it sends what it received on the channel, then calls reply.
@@ -62,6 +62,8 @@ func peerEndpoint(t *testing.T, reply func(w http.ResponseWriter)) (*httptest.Se
 			forwardedFor: r.Header.Get("X-Forwarded-For"),
 			path:         r.URL.Path,
 			body:         string(b),
+			session:      r.Header.Get(sessionHeader),
+			cwd:          r.Header.Get(cwdHeader),
 		}
 		reply(w)
 	}))

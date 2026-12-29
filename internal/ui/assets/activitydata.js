@@ -1,6 +1,6 @@
 // What the Telemetry charts say about a Host's GET /activity reply: who used the GPU, what each bar is made of, and the
 // words around them. Pure, for jstest; activity.js draws it.
-import { clientLabel } from "./requests.js";
+import { clientLabel, folderName } from "./requests.js";
 import { clock, day } from "./format.js";
 import { groupText } from "./charts.js";
 
@@ -45,27 +45,52 @@ export function bucketAt(starts, step, t) {
 
 // users is who the load was for, most first: the reply's users added up per Client, each with its share of the whole
 // load, and what no request explains (client "") when there was any. sel, {from, to}, counts only the buckets that start in it; a part
-// of the range has no count of requests, so requests is null then.
+// of the range has no count of requests, so requests is null then. A Client whose sessions said where they run has folders,
+// the same split again: {cwd, name, sessions} and the rest, with cwd "" for the requests whose folder is not known.
 export function users(data, sel = null) {
   const inSel = (i) => !sel || (data.t[i] >= sel.from && data.t[i] < sel.to);
   const work = (vals) => vals.reduce((s, v, i) => s + (inSel(i) ? (v / 100) * data.sampled[i] : 0), 0);
+  const none = () => ({ work: 0, requests: 0, running: 0, deployments: [] });
+  const add = (g, u, did) => {
+    g.work += did;
+    g.requests += u.requests;
+    g.running += u.running;
+    g.deployments.push(u.deployment);
+  };
   const by = new Map();
   for (const u of data.users) {
     const did = sel ? work(u.load) : u.load_s;
     if (sel && !(did > 0)) continue;
     let g = by.get(u.client);
-    if (!g) by.set(u.client, (g = { client: u.client, ...clientLabel(u.client), work: 0, requests: 0, running: 0, deployments: [] }));
-    g.work += did;
-    g.requests += u.requests;
-    g.running += u.running;
-    g.deployments.push(u.deployment);
+    if (!g) by.set(u.client, (g = { client: u.client, ...clientLabel(u.client), ...none(), from: new Map() }));
+    add(g, u, did);
+    const cwd = u.cwd || "";
+    if (!g.from.has(cwd)) g.from.set(cwd, { cwd, ...none() });
+    add(g.from.get(cwd), u, did);
   }
   const list = [...by.values()];
   const outside = sel ? work(data.outside) : data.outside_s;
-  if (outside >= 0.5) list.push({ client: "", name: "Outside Vesta", via: "", work: outside, requests: 0, running: 0, deployments: [] });
-  list.sort((a, b) => b.work - a.work || b.requests - a.requests);
+  if (outside >= 0.5) list.push({ client: "", name: "Outside Vesta", via: "", ...none(), work: outside, from: new Map() });
+  const most = (a, b) => b.work - a.work || b.requests - a.requests;
+  list.sort(most);
   const total = list.reduce((s, g) => s + g.work, 0);
-  return list.map((g) => ({ ...g, requests: sel || !g.client ? null : g.requests, share: total > 0 ? g.work / total : 0 }));
+  const done = (g, known) => ({ ...g, requests: sel || !known ? null : g.requests, share: total > 0 ? g.work / total : 0 });
+  const names = folderNames(list.flatMap((g) => [...g.from.keys()]));
+  return list.map(({ from, ...g }) => ({
+    ...done(g, g.client),
+    folders: [...from.keys()].some(Boolean) ? [...from.values()].sort(most).map((f) => ({
+      ...done(f, true), name: names.get(f.cwd),
+      sessions: sel ? null : data.folders?.find((x) => x.client === g.client && x.cwd === f.cwd)?.sessions ?? null,
+    })) : [],
+  }));
+}
+
+// folderNames gives each folder the name it is shown by: folderName's, or its whole path when two would read the same.
+export function folderNames(cwds) {
+  const count = new Map();
+  const all = new Set(cwds);
+  for (const cwd of all) count.set(folderName(cwd), (count.get(folderName(cwd)) || 0) + 1);
+  return new Map([...all].map((cwd) => [cwd, count.get(folderName(cwd)) > 1 ? cwd : folderName(cwd)]));
 }
 
 // shareText writes a share of the load: "<1%" for one that is there and rounds to none, never "100%" beside another.
@@ -85,7 +110,9 @@ export function headline(data, now) {
     out.push(`At work ${Math.max(1, Math.round((data.load_s / data.sampled_s) * 100))}% of the time: ${spanText(data.load_s)} of ${spanText(data.sampled_s)}.`);
     const list = users(data);
     const top = list.find((u) => u.client);
-    const who = top && top.work > 0 ? [top.work, `${top.name}${top.via ? ` via ${top.via}` : ""} asked for ${top.share > 0.995 ? "nearly all" : shareText(top.share)} of that.`] : null;
+    const from = top?.folders[0];
+    const where = from?.cwd && from.work > top.work / 2 ? `, ${from.work > 0.995 * top.work ? "all" : "mostly"} from ${from.name}` : "";
+    const who = top && top.work > 0 ? [top.work, `${top.name}${top.via ? ` via ${top.via}` : ""} asked for ${top.share > 0.995 ? "nearly all" : shareText(top.share)} of that${where}.`] : null;
     const other = list.find((u) => !u.client);
     const outside = other && other.share >= 0.1 ? [other.work, `${other.share > 0.995 ? "Nearly all" : shareText(other.share)} of that came from outside Vesta.`] : null;
     out.push(...[who, outside].filter(Boolean).sort((a, b) => b[0] - a[0]).map(([, text]) => text));
@@ -97,8 +124,8 @@ export function headline(data, now) {
 
 // layers is what each bar of a Host's chart is stacked from, bottom first: {alias, vals, dim} per model, then what no
 // model explains (outside). metric "load" splits the load, "vram" the memory in GiB; "power" and "temp" are one plain
-// layer. iso, {client, model}, brings what it names to the bottom, whole, and dims the rest. Values are null where the
-// bucket has no sample.
+// layer. iso, {client, cwd, model}, brings what it names to the bottom, whole, and dims the rest; a cwd of null is any
+// folder. Values are null where the bucket has no sample.
 export function layers(data, metric, aliasOf, iso = {}) {
   const n = data.t.length;
   const gap = (i) => data.load[i] == null;
@@ -125,7 +152,7 @@ export function layers(data, metric, aliasOf, iso = {}) {
   } else {
     for (const u of data.users) {
       const alias = aliasOf(u.deployment);
-      const match = (!iso.client || u.client === iso.client) && (!iso.model || alias === iso.model);
+      const match = (!iso.client || u.client === iso.client) && (iso.cwd == null || (u.cwd || "") === iso.cwd) && (!iso.model || alias === iso.model);
       add(alias, isolating && !match, u.load);
     }
     rest = data.outside.map((v, i) => (gap(i) ? null : v));

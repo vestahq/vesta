@@ -320,9 +320,9 @@ func TestActivityRouteAndTheRequestsOfARange(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, client := range []string{"deck", "omp"} {
+	for client, cwd := range map[string]string{"deck": "", "omp": "/home/me/src/a b"} {
 		if err := d.Store.AddRequest(telemetry.Request{At: now.Add(-50 * time.Second), Host: "test", Deployment: dep, Recipe: uiIDBasalt,
-			Client: client, API: "chat", Status: 200, Outcome: "ok", DurationMS: 5000}); err != nil {
+			Client: client, Session: "s1", Cwd: cwd, API: "chat", Status: 200, Outcome: "ok", DurationMS: 5000}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -353,10 +353,21 @@ func TestActivityRouteAndTheRequestsOfARange(t *testing.T) {
 	}
 
 	for q, want := range map[string]int{
-		span(-46*time.Second, 0):                   2, // both were still running then
-		span(-46*time.Second, 0) + "&client=omp":   1,
-		span(-46*time.Second, 0) + "&deployment=x": 0,
-		span(-30*time.Second, 0):                   0,
+		"": 1, "&client=omp": 1, "&client=omp&cwd=%2Fhome%2Fme%2Fsrc%2Fa+b": 1, "&client=omp&cwd=": 0, "&client=omp&cwd=/home/me/src": 0,
+	} {
+		rr := do(h, http.MethodGet, "/activity?window=1h"+q, "")
+		var a telemetry.Activity
+		if err := json.Unmarshal(rr.Body.Bytes(), &a); err != nil || len(a.Models) != want || len(a.Users) != 3 {
+			t.Errorf("/activity?window=1h%s: models %+v of %d users (%v), want %d of all 3", q, a.Models, len(a.Users), err, want)
+		}
+	}
+	for q, want := range map[string]int{
+		span(-46*time.Second, 0):                                              2, // both were still running then
+		span(-46*time.Second, 0) + "&client=omp":                              1,
+		span(-46*time.Second, 0) + "&deployment=x":                            0,
+		span(-46*time.Second, 0) + "&cwd=":                                    1,
+		span(-46*time.Second, 0) + "&client=omp&cwd=%2Fhome%2Fme%2Fsrc%2Fa+b": 1,
+		span(-30*time.Second, 0):                                              0,
 	} {
 		rr := do(h, http.MethodGet, "/requests?limit=5&"+q, "")
 		var rs []telemetry.StoredRequest

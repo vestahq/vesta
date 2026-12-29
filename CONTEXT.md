@@ -325,8 +325,14 @@ _Avoid_: log line, status change
 
 **Request record**:
 The measurements of one inference request (tokens, time to first token, prefill and decode speed, draft acceptance,
-client, outcome, and the Pool it asked for with why the Pool chose its model), never its content.
+client, outcome, the Pool it asked for with why the Pool chose its model, and the Harness session and Folder it came from
+when they are known), never its content.
 _Avoid_: request log, trace
+
+**Folder**:
+The directory a Harness session runs in, as the Harness itself told its Host: what says which project a request was for. Not
+known for a request whose session said none, and never worked out from another. It stays on the owner's Hosts (ADR 0026).
+_Avoid_: project, workspace, repo, cwd in text
 
 **Hardware sample**:
 One reading of a Host's hardware (card memory used and total, the active Deployment's share, load, power, temperature,

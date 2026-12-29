@@ -281,7 +281,7 @@ test("a 401 drops the cached key and starts the quiet period; the next call read
 		assert.equal(chooses(x.seen), 2, "a refused choice makes Vesta quiet");
 		await writeFile(x.keyFile, "rotated-key\n");
 		x.on.message_end({ message: { role: "assistant", provider: "anthropic", model: "claude-haiku-5-5" } }, x.ctx("main"));
-		await until(() => x.seen.length >= 3, "the report");
+		await until(() => x.seen.some(s => s.path === "/v1/vesta/report"), "the report");
 		assert.equal(x.seen.at(-1)!.auth, "Bearer rotated-key", "the next call, a report, read the file again");
 	} finally {
 		x.close();
@@ -544,6 +544,46 @@ test("--model at start and /vesta off are overrides; Vesta's own model picked by
 		} finally {
 			z.close();
 		}
+	} finally {
+		x.close();
+	}
+});
+
+const declaredOf = (x: { seen: Seen[] }) => x.seen.filter(s => s.path === "/v1/vesta/session").map(s => s.body);
+
+test("each session's directory is told to Vesta when it starts, before its first call, and once", async () => {
+	const x = await load();
+	try {
+		const ctx = (kind: string, id: string, cwd = "/work/repo") =>
+			({ ...x.ctx(kind), sessionManager: { getBranch: () => [], getSessionId: () => id, getCwd: () => cwd } });
+		await x.on.session_start({}, ctx("main", "s-1"));
+		assert.deepEqual(declaredOf(x), [{ session: "s-1", cwd: "/work/repo" }]);
+		await x.on.before_agent_start({}, ctx("main", "s-1"));
+		assert.equal(declaredOf(x).length, 1, "a prompt of the same session says nothing new");
+		await x.on.session_switch({ reason: "new" }, ctx("main", "s-2"));
+		await x.on.session_switch({ reason: "resume" }, ctx("main", "s-1"));
+		await x.on.session_branch({}, ctx("main", "s-3"));
+		await x.on.before_agent_start({}, ctx("main", "s-3", "/work/moved"));
+		assert.deepEqual(declaredOf(x).slice(1).map(d => [d.session, d.cwd]),
+			[["s-2", "/work/repo"], ["s-1", "/work/repo"], ["s-3", "/work/repo"], ["s-3", "/work/moved"]]);
+		await x.commands.vesta.handler("off", ctx("main", "s-3", "/work/moved"));
+		await x.on.session_start({}, ctx("sub", "s-4"));
+		assert.equal(declaredOf(x).at(-1).session, "s-4", "a subagent has a session of its own, and /vesta off stops choices only");
+	} finally {
+		x.close();
+	}
+});
+
+test("a directory Vesta did not take is told again before the next prompt, and stops no choice", async () => {
+	const x = await load();
+	try {
+		x.fake.key = "rotated"; // the key the extension read is refused
+		await x.on.session_start({}, x.ctx("sub"));
+		x.fake.key = "secret-key";
+		await x.on.before_agent_start({}, x.ctx("sub"));
+		assert.equal(declaredOf(x).length, 2);
+		await x.on.before_agent_start({}, x.ctx("main", 10_000));
+		assert.equal(chooses(x.seen), 1, "a refused declaration does not make Vesta quiet");
 	} finally {
 		x.close();
 	}

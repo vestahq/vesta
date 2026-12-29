@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vestahq/vesta/internal/telemetry"
@@ -136,10 +137,28 @@ func seedSteps(st *telemetry.Store, now time.Time, self string) error {
 	return nil
 }
 
+// omp's sessions of the fixture's days run in these folders, the first ones the most.
+var ompFolders = []string{"/home/dev/src/atlas", "/home/dev/src/atlas", "/home/dev/worktrees/atlas/login-form", "/home/dev/src/atlas",
+	"/home/dev/src/atlas", "/home/dev/src/site", "/home/dev/src/atlas", "/home/dev/worktrees/atlas/search-index", "/home/dev/src/atlas", "/home/dev/src/notes"}
+
+// seat gives an omp request the session and folder omp declares: a session lasts half an hour, and every ninth call is
+// one of a session omp declares nothing for (it names a conversation's title so).
+func seat(r *telemetry.Request, i int) {
+	if r.Client != "omp" && !strings.HasSuffix(r.Client, "/omp") {
+		return
+	}
+	half := r.At.Unix() / 1800
+	r.Session = fmt.Sprintf("01a2%04x-0000-7000-8000-%012x", half&0xffff, half*int64(1+len(r.Client)))
+	if i%9 != 8 {
+		r.Cwd = ompFolders[int(half*3+int64(len(r.Client)))%len(ompFolders)]
+	}
+}
+
 // addRequests records list oldest first, so the ids Recent requests orders by follow the times.
 func addRequests(st *telemetry.Store, list []telemetry.Request) error {
 	slices.SortStableFunc(list, func(a, b telemetry.Request) int { return a.At.Compare(b.At) })
-	for _, r := range list {
+	for i, r := range list {
+		seat(&r, i)
 		if err := st.AddRequest(r); err != nil {
 			return err
 		}

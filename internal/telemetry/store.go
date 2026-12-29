@@ -119,6 +119,14 @@ var schema = []string{
 		duration_ms INTEGER NOT NULL
 	)`,
 	`CREATE INDEX IF NOT EXISTS steps_at ON steps (host, at)`,
+	// The folder each Harness session said it runs in, by the Client that said it.
+	`CREATE TABLE IF NOT EXISTS sessions (
+		client  TEXT NOT NULL,
+		session TEXT NOT NULL,
+		at      INTEGER NOT NULL,
+		cwd     TEXT NOT NULL,
+		PRIMARY KEY (client, session)
+	) WITHOUT ROWID`,
 }
 
 // columns are added after the schema to tables created before them: Open adds each one a table lacks. Each
@@ -133,6 +141,8 @@ var columns = []struct{ table, name, decl string }{
 	{"requests", "images", "INTEGER"},
 	{"requests", "held", "TEXT"},
 	{"requests", "shared", "INTEGER NOT NULL DEFAULT 0"},
+	{"requests", "session", "TEXT NOT NULL DEFAULT ''"},
+	{"requests", "cwd", "TEXT NOT NULL DEFAULT ''"},
 	{"samples", "holders", "INTEGER NOT NULL DEFAULT 0"},
 	{"steps", "session", "TEXT NOT NULL DEFAULT ''"},
 	{"steps", "cwd", "TEXT NOT NULL DEFAULT ''"},
@@ -249,11 +259,30 @@ func (s *Store) AddEvent(e Event) error {
 func (s *Store) AddRequest(r Request) error {
 	return s.insert("request", `INSERT INTO requests (at, host, deployment, recipe, client, api, status, outcome,
 		prompt_tokens, cached_tokens, output_tokens, ttft_ms, duration_ms, prefill_tps, decode_tps,
-		draft_offered, draft_accepted, effort, pool, pool_reason, pool_why, request_id, pool_class, pool_dropped, shared, images, held)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		draft_offered, draft_accepted, effort, pool, pool_reason, pool_why, request_id, pool_class, pool_dropped, shared, images, held, session, cwd)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.At.UnixMilli(), r.Host, r.Deployment, r.Recipe, r.Client, r.API, r.Status, r.Outcome,
 		r.PromptTokens, r.CachedTokens, r.OutputTokens, r.TTFTMS, r.DurationMS, r.PrefillTPS, r.DecodeTPS,
-		r.DraftOffered, r.DraftAccepted, r.Effort, r.Pool, r.PoolReason, r.PoolWhy, r.RequestID, r.PoolClass, r.PoolDropped, r.Shared, r.Images, r.Held)
+		r.DraftOffered, r.DraftAccepted, r.Effort, r.Pool, r.PoolReason, r.PoolWhy, r.RequestID, r.PoolClass, r.PoolDropped, r.Shared, r.Images, r.Held,
+		r.Session, r.Cwd)
+}
+
+// SetSession records that client's session runs in the folder cwd from at on. One it is already known to run in writes
+// nothing.
+func (s *Store) SetSession(client, session, cwd string, at time.Time) error {
+	return s.insert("session", `INSERT INTO sessions (client, session, at, cwd) VALUES (?, ?, ?, ?)
+		ON CONFLICT (client, session) DO UPDATE SET at = excluded.at, cwd = excluded.cwd WHERE cwd <> excluded.cwd`,
+		client, session, at.UnixMilli(), cwd)
+}
+
+// SessionCwd is the folder client's session said it runs in, "" when it never said.
+func (s *Store) SessionCwd(client, session string) (string, error) {
+	var cwd string
+	err := s.read.QueryRow(`SELECT cwd FROM sessions WHERE client = ? AND session = ?`, client, session).Scan(&cwd)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("telemetry: session: %w", err)
+	}
+	return cwd, nil
 }
 
 // AddStep records one Step a Harness reported.

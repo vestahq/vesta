@@ -27,9 +27,10 @@ const (
 	Hello = Base + "/hello"
 	// Measured answers the Host's measured speeds and room verdicts.
 	Measured = Base + "/measured"
-	// Choose and Report are the Harness extension's calls.
-	Choose = Base + "/choose"
-	Report = Base + "/report"
+	// Choose, Report and Session are the Harness extension's calls.
+	Choose  = Base + "/choose"
+	Report  = Base + "/report"
+	Session = Base + "/session"
 	// Weights is where a Host that sets serve_weights serves the verified files of its store: Weights/<org>/<repo>@<revision>/<path>.
 	Weights = Base + "/weights"
 	// ControlPrefix is where the endpoint serves the web UI's control routes to another Host (Host switcher spec).

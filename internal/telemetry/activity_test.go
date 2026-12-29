@@ -32,9 +32,14 @@ func addServed(t *testing.T, st *Store, client, dep string, at time.Time, dur ti
 	}
 }
 
+// inFolder says a request was made in a Harness session that runs in cwd.
+func inFolder(session, cwd string) func(*Request) {
+	return func(r *Request) { r.Session, r.Cwd = session, cwd }
+}
+
 func activity(t *testing.T, st *Store, from, to time.Time, client string, open ...InFlight) Activity {
 	t.Helper()
-	a, err := st.Activity("h", from, to, client, open)
+	a, err := st.Activity("h", from, to, Who{Client: client}, open)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,8 +213,59 @@ func TestActivityStepKeepsTheBucketsFew(t *testing.T) {
 	st := openTestStore(t)
 	now := time.Now()
 	for _, span := range []time.Duration{0, -time.Hour, MaxActivitySpan + time.Second} {
-		if _, err := st.Activity("h", now.Add(-span), now, "", nil); err == nil {
+		if _, err := st.Activity("h", now.Add(-span), now, Who{}, nil); err == nil {
 			t.Errorf("Activity over %v: no error", span)
+		}
+	}
+}
+
+// A Client's load splits by the folder its sessions run in; what came with no folder stays apart, never in another's.
+func TestActivitySplitsAClientByFolder(t *testing.T) {
+	st := openTestStore(t)
+	t0 := actBase()
+	addLoad(t, st, t0, 240, 100)
+	addServed(t, st, "omp", "m1", t0, 59*time.Second, inFolder("s1", "/src/a"))
+	addServed(t, st, "omp", "m1", t0.Add(time.Minute), 59*time.Second, inFolder("s2", "/src/a"))
+	addServed(t, st, "omp", "m2", t0.Add(2*time.Minute), 59*time.Second, inFolder("s3", "/src/b"))
+	addServed(t, st, "omp", "m1", t0.Add(3*time.Minute), 59*time.Second, nil)
+
+	a := activity(t, st, t0, t0.Add(time.Hour), "", InFlight{At: time.Now().Add(-time.Second), Client: "omp", Deployment: "m2", Session: "s4", Cwd: "/src/b"})
+	got := map[string]float64{}
+	for _, u := range a.Users {
+		got[u.Cwd+" "+u.Deployment] = u.LoadS
+	}
+	if len(got) != 3 || !near(got["/src/a m1"], 120) || !near(got["/src/b m2"], 60) || !near(got[" m1"], 60) || !near(a.LoadS, 240) {
+		t.Fatalf("load by folder and model = %v of %.1f s, want /src/a 120, /src/b 60 and 60 with no folder", got, a.LoadS)
+	}
+	if want := []Folder{{"omp", "/src/a", 2}, {"omp", "/src/b", 2}}; !slices.Equal(a.Folders, want) {
+		t.Fatalf("folders = %+v, want %+v: the session in flight counts, the row with no folder does not", a.Folders, want)
+	}
+
+	for cwd, want := range map[string]int{"/src/a": 2, "/src/b": 1, "": 1, "/src": 0} {
+		only, err := st.Activity("h", t0, t0.Add(time.Hour), Who{Client: "omp", Cwd: &cwd}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, m := range only.Models {
+			n += m.Answers
+		}
+		if n != want || !near(only.LoadS, 240) {
+			t.Errorf("only folder %q: %d answers and %.0f s of load, want %d of the whole 240", cwd, n, only.LoadS, want)
+		}
+	}
+}
+
+func TestSessionCwdIsWhatItsClientLastSaid(t *testing.T) {
+	st := openTestStore(t)
+	for _, x := range [][3]string{{"omp", "s1", "/src/a"}, {"omp", "s1", "/src/b"}, {"pi", "s1", "/src/c"}} {
+		if err := st.SetSession(x[0], x[1], x[2], time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range [][3]string{{"omp", "s1", "/src/b"}, {"pi", "s1", "/src/c"}, {"omp", "s2", ""}, {"exam", "s1", ""}} {
+		if got, err := st.SessionCwd(c[0], c[1]); err != nil || got != c[2] {
+			t.Errorf("%s's %s runs in %q (%v), want %q", c[0], c[1], got, err, c[2])
 		}
 	}
 }
@@ -218,11 +274,11 @@ func TestActivityStepKeepsTheBucketsFew(t *testing.T) {
 func TestServedPicksWhatRanInTheRange(t *testing.T) {
 	st := openTestStore(t)
 	t0 := actBase()
-	addServed(t, st, "omp", "m1", t0.Add(-time.Minute), 2*time.Minute, nil)  // 1: running into it
-	addServed(t, st, "omp", "m1", t0.Add(-time.Minute), 30*time.Second, nil) // 2: over before it
-	addServed(t, st, "exam", "m2", t0.Add(time.Minute), time.Second, nil)    // 3
-	addServed(t, st, "omp", "m2", t0.Add(2*time.Minute), time.Second, nil)   // 4
-	addServed(t, st, "omp", "m1", t0.Add(10*time.Minute), time.Second, nil)  // 5: after it
+	addServed(t, st, "omp", "m1", t0.Add(-time.Minute), 2*time.Minute, nil)                    // 1: running into it
+	addServed(t, st, "omp", "m1", t0.Add(-time.Minute), 30*time.Second, nil)                   // 2: over before it
+	addServed(t, st, "exam", "m2", t0.Add(time.Minute), time.Second, inFolder("s1", "/src/a")) // 3
+	addServed(t, st, "omp", "m2", t0.Add(2*time.Minute), time.Second, nil)                     // 4
+	addServed(t, st, "omp", "m1", t0.Add(10*time.Minute), time.Second, nil)                    // 5: after it
 	addServed(t, st, "omp", "", t0.Add(time.Minute), time.Second, func(r *Request) { r.API = "provider" })
 	in := ServedFilter{From: t0, To: t0.Add(5 * time.Minute)}
 	for _, c := range []struct {
@@ -233,6 +289,8 @@ func TestServedPicksWhatRanInTheRange(t *testing.T) {
 	}{
 		{"all", func(*ServedFilter) {}, 10, []int64{4, 3, 1}},
 		{"a Client", func(f *ServedFilter) { f.Client = "omp" }, 10, []int64{4, 1}},
+		{"a folder", func(f *ServedFilter) { f.Cwd = new("/src/a") }, 10, []int64{3}},
+		{"no known folder", func(f *ServedFilter) { f.Client, f.Cwd = "omp", new("") }, 10, []int64{4, 1}},
 		{"a Deployment", func(f *ServedFilter) { f.Deployment = "m2" }, 10, []int64{4, 3}},
 		{"both", func(f *ServedFilter) { f.Client, f.Deployment = "omp", "m2" }, 10, []int64{4}},
 		{"the next page", func(f *ServedFilter) { f.Before = 4 }, 1, []int64{3}},

@@ -91,11 +91,17 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "override must be \"picked\" or \"off\"")
 		return
 	}
-	if len(req.Session) > 200 || len(req.Cwd) > 4096 {
-		writeError(w, r, http.StatusBadRequest, "session is at most 200 bytes and cwd at most 4096")
+	if !sessionFits(w, r, req.Session, req.Cwd) {
 		return
 	}
 	now, client := time.Now(), clientFrom(r.Context())
+	// A report declares its session too, so an omp that was running before its extension did (session) is placed as well.
+	if req.Session != "" && req.Cwd != "" {
+		if err := s.deps.Store.SetSession(client.Name, req.Session, req.Cwd, now); err != nil {
+			writeError(w, r, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
 	if req.Role != "" {
 		x := telemetry.Step{At: now, Host: s.deps.Host.Name, Client: client.Name, Harness: client.Harness, Role: req.Role,
 			Pool: req.Pool, Member: req.Member, Model: req.Model, Override: req.Override, Outcome: req.Outcome,
@@ -110,10 +116,10 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := telemetry.Request{
-		At: now, Host: s.deps.Host.Name, RequestID: requestIDFrom(r.Context()), Recipe: req.Model, Client: clientFrom(r.Context()).Name,
+		At: now, Host: s.deps.Host.Name, RequestID: requestIDFrom(r.Context()), Recipe: req.Model, Client: client.Name,
 		API: "provider", Status: req.Status, Outcome: req.Outcome, PromptTokens: req.PromptTokens,
 		CachedTokens: req.CachedTokens, OutputTokens: req.OutputTokens, TTFTMS: req.TTFTMS, DurationMS: req.DurationMS,
-		Effort: req.Effort,
+		Effort: req.Effort, Session: req.Session, Cwd: req.Cwd,
 	}
 	if req.Pool != "" && req.Member != "" && req.Override == "" {
 		q.Recipe, q.Pool, q.PoolReason, q.PoolWhy = req.Member, req.Pool, "first", req.Why

@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -281,5 +283,42 @@ func TestOpenAddsTheShapeColumnsToAnOlderRequestsTable(t *testing.T) {
 	defer st.Close()
 	if n := count(t, st, `SELECT COUNT(*) FROM requests WHERE images IS NULL AND held IS NULL`); n != 1 {
 		t.Fatalf("the older row has images and held NULL %d times, want 1", n)
+	}
+}
+
+// The columns that say where a request came from only add: an older row reads as not known, and a vesta put back to the
+// version before them still writes its rows.
+func TestTheSessionColumnsLeaveAnOlderVestaWorking(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "telemetry.db")
+	before := `INSERT INTO requests (at, host, deployment, recipe, client, api, status, outcome, prompt_tokens,
+		cached_tokens, output_tokens, ttft_ms, duration_ms, prefill_tps, decode_tps, draft_offered, draft_accepted, effort)
+		VALUES (5000, 'h', 'd', 'a', 'omp', 'chat', 200, 'ok', 1, 0, 1, 1, 1, 1, 1, 0, 0, '')`
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, stmt := range append(slices.Clone(schema), before) {
+		if strings.Contains(stmt, "EXISTS sessions") {
+			continue
+		}
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.SetSession("omp", "s1", "/src/a", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(before); err != nil {
+		t.Fatalf("the older vesta's insert: %v", err)
+	}
+	rows, err := st.Requests("h", 10, 0)
+	if err != nil || len(rows) != 2 || rows[0].Session+rows[0].Cwd+rows[1].Session+rows[1].Cwd != "" {
+		t.Fatalf("rows %+v (%v), want two from no known session or folder", rows, err)
 	}
 }
