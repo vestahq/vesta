@@ -41,6 +41,13 @@ sources and never the copies: the glossary from `CONTEXT.md`, the decisions from
 `skills/vesta/SKILL.md` with `docs-site/skill-intro.md` as its introduction. Their paths are listed in
 `src/content/docs/.gitignore`.
 
+For agents, the build also writes every page as Markdown at its URL with `.md` (`/docs/start/quick-start.md`), and
+`/docs/llms.txt` and `/docs/llms-full.txt` ([llmstxt.org](https://llmstxt.org)), from the same pages
+(`docs-site/scripts/llms.mjs`, routes in `docs-site/src/pages/`); `assemble.mjs` copies the two files to the site's root.
+The sidebar's groups are `sections` in `llms.mjs`: a new top-level directory of pages goes there, or the build fails.
+`start/install-with-an-agent.md` is what an agent installing Vesta follows; the landing page's first comment and
+`llms.txt` point at it. `cmd/vesta/docs_test.go` checks its commands and flags, like the skill's.
+
 The generator applies the landing page's privacy rules (`scripts/landing/config.json`): Host names become the landing's
 aliases, and the build fails when any page, written by hand or generated, names something on the list
 (`forbidden` in `sync.mjs`). A link that does not resolve to a page fails the build, and so does a built page that shows a

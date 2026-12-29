@@ -272,10 +272,10 @@ async function check() {
     } catch (e) { failures.push(`link: ${e.cause?.code ?? e.message} ${u}`); }
   }));
 
-  // Local files the page names must exist under site/ (images, downloads). docs/ is the docs site, which assemble.mjs
-  // puts there and whose build checks its own pages.
+  // Local files the page names must exist under site/ (images, downloads). docs/ is the docs site, and llms.txt and
+  // llms-full.txt are its own, which assemble.mjs puts there; the docs build checks them.
   for (const [, ref] of html.matchAll(/(?:href|src)="(?!https?:|data:|mailto:|#)([^"#?]+)/g)) {
-    if (/^\/?docs\//.test(ref)) continue;
+    if (/^\/?(docs\/|llms(-full)?\.txt$)/.test(ref)) continue;
     if (!existsSync(join(site, ref))) failures.push(`asset: ${ref} is not in ${site}`);
   }
 
