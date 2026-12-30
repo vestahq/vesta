@@ -304,7 +304,7 @@ func peerPools(ctx context.Context, d Deps, p fleet.Peer, window string) ([]Pool
 func mergePools(hosts [][]PoolReport) []PoolReport {
 	out := make([]PoolReport, 0, len(hosts[0]))
 	for _, own := range hosts[0] {
-		rep := PoolReport{Name: own.Name, Members: slices.Clone(own.Members), Avoidable: map[string]int{}, Reserve: own.Reserve, Order: own.Order,
+		rep := PoolReport{Name: own.Name, Members: slices.Clone(own.Members), Avoidable: map[string]int{}, Reserve: own.Reserve, Order: own.Order, Fleet: own.Fleet,
 			Roles: own.Roles, Kept: make([]RoleShare, len(own.Kept)), Clients: []telemetry.PoolClient{}, Recent: []PoolRecent{}}
 		for j, k := range own.Kept {
 			rep.Kept[j] = RoleShare{Harness: k.Harness, Role: k.Role}
