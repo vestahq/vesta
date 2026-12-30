@@ -11,7 +11,8 @@ room, recipe not installed). A forward costs milliseconds on the tailnet, a load
 cache on the card it switches, and vicuna's Harnesses caused 59 of the 87 switches `llos pools` found avoidable in a
 month on alpaca.
 
-A Pool with the order Strategy goes by its list across the whole Fleet instead ([0027](0027-a-pool-may-follow-its-order-over-the-loaded-member.md)).
+A Pool with the order Strategy goes by its list across the whole Fleet instead ([0027](0027-a-pool-may-follow-its-order-over-the-loaded-member.md)),
+and one with the fleet Strategy goes to the first loaded member in its list, a peer's or this Host's ([0028](0028-a-pool-may-count-a-loaded-member-the-same-on-any-host.md)).
 
 This departs from ADR 0008, where listing the Fleet's models makes no network call: listing still makes none, but
 serving a Pool request may ask a peer, and only when the other way is a load.

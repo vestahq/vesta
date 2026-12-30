@@ -12,7 +12,8 @@ members, on whichever Host of the Fleet serves it:
 
 - Members that cannot take the request drop out: a request with an image needs vision, and its prompt and reply budget,
   estimated high from the body, must fit the member's context.
-- If the Deployment that holds this Host's card, Ready or still loading, is one of the members left, it answers. When a
+- If the Deployment that holds this Host's card, Ready or still loading, is one of the members left, it answers (unless the Pool
+  [counts the other Hosts' too](#going-to-a-member-loaded-on-another-host)). When a
   [Group](/docs/guides/groups/) keeps several members loaded, the first of them in list order answers. A Pool can opt out
   of this and [follow its list order](#following-the-list-order) instead.
 - Otherwise, if one of them is Ready on a peer, the request goes there; one still loading on a peer does not count,
@@ -67,6 +68,28 @@ omp extension asks `POST /v1/vesta/choose` with the step's shape too, so a Role'
 goes through the same test. Each request's record keeps its class and the members dropped (`?` before them in
 shadow), and `vesta pools` and the Pools view show, per member and class, what the evidence says, and per class
 the requests seen, those rerouted and how both ended (ok, error, cancelled).
+
+### Going to a member loaded on another Host
+
+A Pool goes to the member loaded on the Host that got the request, and looks at the other Hosts only when none is. So a small
+model on your laptop answers there even while the big one is loaded on the workstation. With the *fleet* Strategy a loaded
+member counts the same on any Host, and the first loaded one in the list answers.
+
+```json
+{
+  "auto": {"members": ["inkling", "coder-3d", "caveling"], "strategies": ["fleet"]}
+}
+```
+
+In the web UI it is *Goes first: First loaded in the Fleet* on the Pool's [editor](#edit-a-pool-in-the-web-ui). Off unless you
+add it, since the text of such a request goes to the other Host.
+
+- It loads nothing that the Pool would not load without it: it only chooses among the members that are loaded.
+- When the other Host is off, slow to answer or no longer has the member loaded, the one loaded here answers. Learning that takes
+  300 ms at most, or up to 8 s when the other Host goes silent just after it took the request.
+- How busy the other Host is does not count. List a member first only if you would rather wait for it than use the next.
+- It goes with `step`, and not with `order`, which goes by the list whether or not a member is loaded.
+- Every Host needs a `vesta` that knows it before you commit the Pool: an older one refuses the whole commit.
 
 ### Following the list order
 
@@ -186,7 +209,9 @@ Cookbook's `pools.json`, and a peer's view never edits.
 - **Add a member** opens a list below the graph: the Aliases some Host of the Fleet serves, with the Host and Capability,
   and the Provider models of the Plans. One that cannot join is disabled with its reason: it is already a member, it is
   of another Capability than the Pool's, or its Plan has a key.
-- **Goes first** is *The loaded one* or *First in the list*, the order Strategy ([Following the list order](#following-the-list-order)).
+- **Goes first** is *The loaded one*, *First loaded in the Fleet*, the fleet Strategy ([Going to a member loaded on another
+  Host](#going-to-a-member-loaded-on-another-host)), or *First in the list*, the order Strategy ([Following the list
+  order](#following-the-list-order)).
 - **Step Strategy** is *Off*, *Shadow* or *On*; Shadow and On also show what a member with no evidence does (*Keep* or
   *Drop*) and how many judged pairs a group needs ([Choosing by what the step asks](#choosing-by-what-the-step-asks)).
 - **The graph follows the change.** The path lit is the one the Pool as edited takes, so you see where a request goes
@@ -197,7 +222,7 @@ Cookbook's `pools.json`, and a peer's view never edits.
   changes, and *Show the diff* opens that change. *Discard* drops it. On a phone the controls are a sheet fixed to the
   bottom of the screen: collapsed it keeps the check, Save and Discard and the winner sentence, and its handle opens the rest.
 
-<figure class="vesta-shot"><a href="/docs/shots/pools-edit.png"><img class="shot" src="/docs/shots/pools-edit.png" width="1084" height="1361" alt="The auto Pool being edited: its nodes with handles and Move and remove buttons, glimmer moved to first place, Goes first on The loaded one and the step Strategy On, the line that vesta cookbook check is clean with one line changed, Save and Discard, and the diff of vesta/pools.json" loading="lazy" decoding="async"></a></figure>
+<figure class="vesta-shot"><a href="/docs/shots/pools-edit.png"><img class="shot" src="/docs/shots/pools-edit.png" width="1084" height="1360" alt="The auto Pool being edited: its nodes with handles and Move and remove buttons, glimmer moved to first place, Goes first on The loaded one and the step Strategy On, the line that vesta cookbook check is clean with one line changed, Save and Discard, and the diff of vesta/pools.json" loading="lazy" decoding="async"></a></figure>
 
 **Save** replaces that Pool's entry in the Cookbook's `vesta/pools.json` and leaves every other entry as it was, commits the
 file, pushes it and loads the Cookbook on this Host at once, so this Host serves the new Pool and its dry runs answer for

@@ -39,6 +39,10 @@ type fakePeer struct {
 	explained     atomic.Int32                    // POST /control/pools/explain calls
 	explainReq    atomic.Pointer[explain.Request] // the last one's body
 
+	chatDelay       time.Duration // a chat request waits this long before it is answered
+	silentAfterChat bool          // from the first chat request on, nothing is answered, that one neither
+	silent          atomic.Bool
+
 	statusDelay time.Duration // GET /status waits this long (or until the caller leaves) before it answers
 	statusCalls atomic.Int32
 
@@ -51,6 +55,10 @@ func newFakePeer(t *testing.T, holds string) *fakePeer {
 	t.Helper()
 	p := &fakePeer{holds: holds}
 	p.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p.silent.Load() {
+			<-r.Context().Done()
+			return
+		}
 		if r.URL.Path == "/v1/vesta/control/status" {
 			p.statusCalls.Add(1)
 			if p.statusDelay > 0 {
@@ -105,6 +113,12 @@ func newFakePeer(t *testing.T, holds string) *fakePeer {
 		p.mu.Lock()
 		p.reqs, p.body = append(p.reqs, r), append(p.body, string(b))
 		p.mu.Unlock()
+		if p.silentAfterChat {
+			p.silent.Store(true)
+			<-r.Context().Done()
+			return
+		}
+		time.Sleep(p.chatDelay)
 		if p.refuse != 0 {
 			if !p.oldPeer {
 				w.Header().Set(notStartedHeader, "1")

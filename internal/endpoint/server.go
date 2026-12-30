@@ -114,6 +114,7 @@ type Server struct {
 	peers       *peerapi.Client // calls peer endpoints and remembers the ones that did not answer
 	bodyLimit   int64
 	bodyTimeout time.Duration
+	watchEvery  time.Duration // whileThere's
 
 	cardsMu sync.Mutex
 	cards   map[string]cardsCache // peer name -> its card state as last read (peerCards), guarded by cardsMu
@@ -139,7 +140,7 @@ func New(d Deps) *Server {
 		peers = peerapi.New()
 	}
 	return &Server{deps: d, upstream: http.DefaultClient, peers: peers, bodyLimit: maxBody,
-		bodyTimeout: d.Host.BodyTimeout(), cards: map[string]cardsCache{}, ps: map[string]*psEntry{}, says: map[string]sayEntry{}, contested: map[string]contestedMemo{}, ev: map[string]map[string]roles.MemberEvidence{}}
+		bodyTimeout: d.Host.BodyTimeout(), watchEvery: watchEvery, cards: map[string]cardsCache{}, ps: map[string]*psEntry{}, says: map[string]sayEntry{}, contested: map[string]contestedMemo{}, ev: map[string]map[string]roles.MemberEvidence{}}
 }
 
 // Handler returns the routes behind API-key auth.

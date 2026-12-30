@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
 
 	"github.com/vestahq/vesta/internal/clients"
@@ -75,7 +76,7 @@ func (s *Server) peerUnavailable(w http.ResponseWriter, r *http.Request, q telem
 // no room, a held card, a Cookbook behind, a shutdown), so the caller goes on to the next candidate. A refusal comes
 // back as well, to answer with when no other candidate takes the request. A p that could not be dialed is skipped as
 // down for peerapi.DownFor: one already down is not dialed, so a request that lists the same member twice (ready, then
-// to load) dials a dead Host once. A p older than the header answers its refusals to the caller, as before.
+// to load) dials a dead Host once. With c.ahead, one that goes silent before it answers does not keep the request. A p older than the header answers its refusals to the caller, as before.
 func (s *Server) forwardPool(w http.ResponseWriter, r *http.Request, c candidate, p fleet.Peer, client clients.Client,
 	rb *reqBody, q telemetry.Request) (served bool, refusal *peerRefusal) {
 	if s.peers.Down(p.Name) {
@@ -98,6 +99,11 @@ func (s *Server) forwardPool(w http.ResponseWriter, r *http.Request, c candidate
 	up, err := s.peerRequest(r, p, client, out, q, set)
 	if err != nil {
 		return false, nil
+	}
+	if c.ahead {
+		ctx, began, cancel := s.whileThere(r.Context(), p)
+		defer cancel()
+		up = up.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotFirstResponseByte: began}))
 	}
 	res, err := s.peers.HTTP().Do(up)
 	if err != nil {

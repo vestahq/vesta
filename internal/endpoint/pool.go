@@ -56,6 +56,9 @@ type candidate struct {
 	// inOrder: the Pool's order asks for it and a later candidate can answer instead, so it starts under
 	// deploy.Manager.AcquireInOrder's rules, here or on its peer (orderHeader), and any failure moves on.
 	inOrder bool
+	// ahead: a member loaded here can answer too, and is behind this one on a peer (putAhead), so a peer that goes silent
+	// before it begins to answer loses the request to the next candidate.
+	ahead bool
 }
 
 // needs is what a request asks of the model that answers it, read from its body.
@@ -234,15 +237,24 @@ func (s *Server) decide(ctx context.Context, in poolIn, rec *recorder) ([]candid
 			func(ps []fleet.Peer) map[string]map[string]bool { return view.peerReady(ctx, ps) }, dropDown, in.needs, rec)
 		return cands, model, step, seen, err
 	}
+	acrossFleet := cat.Pools[model].AcrossFleet()
 	fitFor := func(m fleet.Target) (bool, string) {
 		if m.Peer != nil {
 			return true, "" // a peer's Fit is not observable here
 		}
-		return view.fit(m.Offer.Recipe)
+		ok, why := view.fit(m.Offer.Recipe)
+		if !ok && acrossFleet && loadedHere(loaded, m) {
+			return true, "loaded already (" + why + ")" // Fit is about a start, and this one needs none
+		}
+		return ok, why
 	}
 	cands, err := choose(model, members, active, fitFor, func(ps []fleet.Peer) map[string]map[string]bool {
 		return view.peerReady(ctx, ps)
 	}, dropDown, in.needs, rec)
+	// The first is this Host's own only when it is loaded, or when no member anywhere is.
+	if err == nil && acrossFleet && loadedHere(loaded, cands[0].target) {
+		cands = putAhead(cands, members, func(ahead []fleet.Target) []fleet.Target { return s.readyAhead(ctx, ahead, view, rec) }, rec)
+	}
 	return cands, model, step, seen, err
 }
 

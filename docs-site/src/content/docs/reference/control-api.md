@@ -194,7 +194,7 @@ request recorded before they were kept or served through a peer. None of it is c
 `step` is present for a Pool with the step Strategy: `{mode, min_verdicts, unknown, classes, evidence}`, where `mode` is `on` or
 `shadow`, `evidence` is, per member and class, `fit`, `unfit` or `unknown`, and `classes` has, per class that saw a
 request, `{class, requests, rerouted, ok, errors, cancelled, rerouted_ok, rerouted_errors, rerouted_cancelled}`.
-`order` is `true` for a Pool with the order Strategy; its `avoidable` is then empty.
+`order` is `true` for a Pool with the order Strategy; its `avoidable` is then empty. `fleet` is `true` for one with the fleet Strategy.
 
 `proposal` is the order of members the saved Auditions and Exams favour, when it differs from the Pool's.
 

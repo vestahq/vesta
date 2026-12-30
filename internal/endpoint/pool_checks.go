@@ -54,6 +54,28 @@ type recorder struct {
 
 func (r *recorder) on() bool { return r != nil }
 
+// forget drops the checks with this id already made of members, for a later test that says more.
+func (r *recorder) forget(id string, members []fleet.Target) {
+	if r == nil {
+		return
+	}
+	r.checks = slices.DeleteFunc(r.checks, func(c Check) bool {
+		return c.ID == id && slices.ContainsFunc(members, func(m fleet.Target) bool { return c.Member == memberName(m) })
+	})
+}
+
+// outranked says of member m, loaded on this Host, that it no longer goes first, and why.
+func (r *recorder) outranked(m fleet.Target, why string) {
+	if r == nil {
+		return
+	}
+	for i, c := range r.checks {
+		if c.ID == checkLoaded && c.Member == memberName(m) {
+			r.checks[i].Verdict, r.checks[i].Why = verdictPass, "holds this Host's card; "+why
+		}
+	}
+}
+
 // check records one test of member m.
 func (r *recorder) check(id, strategy string, m fleet.Target, verdict string, needsRequest bool, why string) {
 	if r == nil {

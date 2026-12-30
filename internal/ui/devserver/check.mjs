@@ -2021,6 +2021,10 @@ try {
     const orderDiff = (await p.locator("#pool-auto .pe-diff").textContent()) ?? "";
     check(orderDiff.includes('"order"') && orderDiff.includes('"step?"'), `First in the list adds the order Strategy beside the step one (${orderDiff.slice(-160)})`);
     check((await p.locator('#pool-auto [data-check="order"]').count()) > 0, "the graph shows what the order does with each member");
+    await p.locator("#pool-auto [data-edit-order='fleet']").click();
+    await settled(p, "auto");
+    const fleetDiff = (await p.locator("#pool-auto .pe-diff").textContent()) ?? "";
+    check(fleetDiff.includes('"fleet"') && !fleetDiff.includes('"order"') && fleetDiff.includes('"step?"'), `First loaded in the Fleet takes the place of the order Strategy (${fleetDiff.slice(-160)})`);
 
     // Four members, the save bar and the validation line fit one screen.
     await p.locator("#pool-auto [data-edit-discard]").click();
