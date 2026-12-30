@@ -582,3 +582,52 @@ func TestFitOnACPUCardNeedsNoGPUSample(t *testing.T) {
 		}
 	}
 }
+
+// The readings of 30 December, 02:27:08 to :19, while qwen4 freed memory: the card's usage fell a second before qwen4's
+// own did, so what other processes held read as 1.06 GiB, where it was 2.88. The Fit goes by the least and said yes to an
+// engine that needs 29.0 GiB; the steady reading does not.
+func TestUnsteadySeesThroughAMisreadOfOtherProcesses(t *testing.T) {
+	cat := catalog(t, 32, false)
+	h := host(t)
+	putWeights(t, h, 100)
+	const total = 34190917632
+	at := time.Date(2026, 12, 30, 2, 27, 8, 0, time.Local)
+	g := func(x float64) uint64 { return uint64(x * gib) }
+	type reading struct{ used, own float64 }
+	misread := []reading{{28.25, 25.37}, {28.25, 25.37}, {28.25, 25.37}, {28.24, 25.37}, {28.24, 25.37}, {28.24, 25.37}, {28.24, 25.37},
+		{28.24, 25.37}, {29.29, 25.37}, {27.47, 25.37}, {27.47, 26.41}, {27.51, 26.41}}
+	for _, c := range []struct {
+		name     string
+		readings []reading
+		fits     bool
+		steady   bool
+	}{
+		{"others misread while the engine frees memory", misread, true, false},
+		{"only two samples, one of them misread", misread[8:10], true, false},
+		{"room on every reading", []reading{{27.8, 25.2}, {27.8, 25.2}, {27.9, 25.2}, {27.8, 25.2}}, true, true},
+		{"one reading too high", []reading{{27.8, 25.2}, {27.8, 25.2}, {29.3, 25.2}, {27.8, 25.2}, {27.8, 25.2}}, true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			st := store(t)
+			ready(t, st, at.Add(-time.Hour), 40000, g(29.0))
+			for i, r := range c.readings {
+				if err := st.AddSample(telemetry.Sample{At: at.Add(time.Duration(i) * time.Second), Host: "alpaca", Deployment: "qwen4",
+					VRAMUsed: g(r.used), VRAMTotal: total, DeploymentVRAM: g(r.own)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fit.PinNow(t, at.Add(time.Duration(len(c.readings))*time.Second))
+			r, err := cat.Resolve("m.basalt.64k", h.Cards)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v, err := fit.Of(h, roomy, cat, st, r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if why := fit.Unsteady(h, cat, st, v); (v.Card == "") != c.fits || (why == "") != c.steady {
+				t.Fatalf("Card %q, Unsteady %q; want fits %v, steady %v", v.Card, why, c.fits, c.steady)
+			}
+		})
+	}
+}

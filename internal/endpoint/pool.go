@@ -102,9 +102,8 @@ type stateView struct {
 	fit       func(r cookbook.Recipe) (ok bool, why string)
 	peerReady func(ctx context.Context, peers []fleet.Peer) map[string]map[string]bool
 	peerCards func(ctx context.Context, p fleet.Peer) cardState
-	// order is why a Pool's order may not start r here now, "" when it may (deploy.Manager.OrderWait); others is whether
-	// another Deployment holds the card.
-	order func(r cookbook.Recipe, others bool) string
+	// order is why a Pool's order may not start r here now, "" when it may (deploy.Manager.OrderWait).
+	order func(r cookbook.Recipe) string
 	// peerSays is what the peers say of their members for the order Strategy, by memberKey.
 	peerSays func(ctx context.Context, members []fleet.Target) map[string]memberSay
 }
@@ -175,7 +174,10 @@ func (s *Server) decide(ctx context.Context, in poolIn, rec *recorder) ([]candid
 				ok, why := view.fit(target.Offer.Recipe)
 				rec.fit(target, why, ok, false)
 				if in.client.Harness == "peer" {
-					wait := view.order(target.Offer.Recipe, othersHold(loaded, target))
+					wait := ""
+					if !loadedHere(loaded, target) {
+						wait = view.order(target.Offer.Recipe)
+					}
 					if wait == "" && ok {
 						wait = why // what the start will be refused for although the card has room
 					}
@@ -224,7 +226,7 @@ func (s *Server) decide(ctx context.Context, in poolIn, rec *recorder) ([]candid
 			ok, say.why = view.fit(m.Offer.Recipe)
 			say.fits = ok && say.why == "" // a why with ok is a start the Host will refuse: no room, not installed
 			if !say.holds {
-				say.wait = view.order(m.Offer.Recipe, othersHold(loaded, m))
+				say.wait = view.order(m.Offer.Recipe)
 			}
 			return say
 		}
@@ -247,11 +249,6 @@ func (s *Server) decide(ctx context.Context, in poolIn, rec *recorder) ([]candid
 // loadedHere is whether member m holds this Host's card, Ready or loading.
 func loadedHere(loaded []deploy.Status, m fleet.Target) bool {
 	return m.Peer == nil && slices.ContainsFunc(loaded, func(st deploy.Status) bool { return st.Recipe == m.Offer.Recipe.ID })
-}
-
-// othersHold is whether a Deployment other than member m holds this Host's card.
-func othersHold(loaded []deploy.Status, m fleet.Target) bool {
-	return slices.ContainsFunc(loaded, func(st deploy.Status) bool { return st.Recipe != m.Offer.Recipe.ID })
 }
 
 // choose orders the members of pool a request with needs n may go to (ADR 0012). Members without vision drop out of

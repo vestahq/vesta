@@ -125,7 +125,7 @@ func TestOrderJudgesTheCardAgainAfterItsWait(t *testing.T) {
 	}
 	reads := 0
 	m.fit = func(_ config.Host, _ *cookbook.Catalog, _ *telemetry.Store, r cookbook.Recipe) (fit.Verdict, error) {
-		if reads++; reads > 1 {
+		if reads++; reads > 2 { // OrderWait's and the start's own come before the wait
 			return fit.Verdict{Recipe: r, Card: "card contested: needs 29.0 GiB, 28.8 free"}, nil
 		}
 		return fit.Verdict{Recipe: r}, nil
@@ -240,18 +240,126 @@ func TestOrderDoesNotPingPongWithAnotherClient(t *testing.T) {
 	if switches != 3 {
 		t.Fatalf("the order switched the card %d times in 30 minutes, want 3", switches)
 	}
-	// With the card empty the limit has nothing to protect: the first member loads.
-	if _, err := m.Down(context.Background(), "coder-3d"); err != nil {
+}
+
+// As seen live: the card was emptied 110 s after the first member's last start, and the order loaded it again at once.
+// The limit holds whatever holds the card, nothing included.
+func TestOrderLimitHoldsOnAnEmptyCard(t *testing.T) {
+	m, ex, now := orderManager(t)
+	if err := inOrder(m); err != nil {
 		t.Fatal(err)
 	}
-	if why := m.OrderWait(recipeOf(t, m, "inkling"), false); why != "" {
-		t.Fatalf("OrderWait with nothing loaded: %q", why)
+	m.opMu.Lock()
+	err := m.stop(context.Background(), m.runs[firstName], CauseSwitch) // the half of a switch that was given up
+	m.opMu.Unlock()
+	if err != nil || len(loadedNames(m)) != 0 {
+		t.Fatalf("err %v, loaded %v, want an empty card", err, loadedNames(m))
+	}
+	starts := ex.startCount()
+	*now = now.Add(110 * time.Second)
+	if err := inOrder(m); !errors.Is(err, ErrNoRoom) || ex.startCount() != starts {
+		t.Fatalf("err %v, %d starts, want none 110 s after the last", err, ex.startCount()-starts)
+	}
+	*now = now.Add(m.timing.orderEvery - 110*time.Second)
+	if err := inOrder(m); err != nil {
+		t.Fatalf("after orderEvery: %v", err)
 	}
 }
 
-// A Client that leaves while the switch waits for its card did not find a bad engine, but the card is not left empty.
-func TestOrderPutsBackWhatItReplacedWhenTheClientLeaves(t *testing.T) {
+// The owner's omp: a request by name for the later member every 15 s, one in four of them given up mid-switch, beside a
+// Client of the Pool. Each start by order costs at most one load of each member.
+func TestOrderBoundsTheLoadsUnderAStreamOfRequestsByName(t *testing.T) {
+	m, ex, now := orderManager(t)
+	before, first := ex.startCount(), []time.Time{}
+	for i := range 240 { // an hour
+		n := ex.startCount()
+		if err := inOrder(m); err != nil && !errors.Is(err, ErrNoRoom) {
+			t.Fatal(err)
+		}
+		if ex.startCount() > n {
+			first = append(first, *now)
+		}
+		ctx, leave := context.WithCancel(context.Background())
+		if i%4 == 0 {
+			ex.mu.Lock()
+			ex.stopGate = make(chan struct{})
+			gate, stops := ex.stopGate, len(ex.stops)
+			ex.mu.Unlock()
+			go func() { // leaves once the switch, if there is one, has asked for the stop
+				for range 20 {
+					if ex.stopCount() > stops {
+						break
+					}
+					time.Sleep(time.Millisecond)
+				}
+				leave()
+				time.Sleep(2 * time.Millisecond)
+				close(gate)
+			}()
+		}
+		_, _ = m.Ensure(ctx, "coder-3d", "client:omp")
+		leave()
+		waitFor(t, "the later member", func() bool { return slices.Equal(loadedNames(m), []string{laterName}) })
+		*now = now.Add(15 * time.Second)
+	}
+	for i := 1; i < len(first); i++ {
+		if d := first[i].Sub(first[i-1]); d < m.timing.orderEvery {
+			t.Errorf("two loads by order %v apart", d)
+		}
+	}
+	if loads := ex.startCount() - before; len(first) != 6 || loads != 12 {
+		t.Fatalf("%d loads by order and %d in all in an hour, want 6 and 12", len(first), loads)
+	}
+}
+
+// The card's usage falls before the engine's own does while it frees memory, so for some seconds other processes read as
+// holding less than they do. A start by order needs the steady reading, before it stops anything and after its wait.
+func TestOrderNeedsASteadyReading(t *testing.T) {
 	m, ex, _ := orderManager(t)
+	r := recipeOf(t, m, "inkling")
+	m.fit = func(_ config.Host, _ *cookbook.Catalog, _ *telemetry.Store, r cookbook.Recipe) (fit.Verdict, error) {
+		return fit.Verdict{Recipe: r}, nil
+	}
+	m.unsteady = func(config.Host, *cookbook.Catalog, *telemetry.Store, fit.Verdict) string {
+		return "only on some readings"
+	}
+	if why := m.OrderWait(r); why != "only on some readings" {
+		t.Fatalf("OrderWait %q", why)
+	}
+	if err := inOrder(m); !errors.Is(err, ErrNoRoom) || ex.stopCount() != 0 {
+		t.Fatalf("err %v after %d stops, want a refusal and none", err, ex.stopCount())
+	}
+
+	m.timing.orderDrain = 5 * time.Second
+	reads := 0
+	m.unsteady = func(config.Host, *cookbook.Catalog, *telemetry.Store, fit.Verdict) string {
+		if reads++; reads > 1 {
+			return "only on some readings"
+		}
+		return ""
+	}
+	_, release, err := m.Acquire(context.Background(), "coder-3d", "client:b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- inOrder(m) }()
+	waitFor(t, "the switch to wait", func() bool { m.mu.Lock(); defer m.mu.Unlock(); return m.waitKey == laterName })
+	release()
+	if err := <-done; !errors.Is(err, ErrNoRoom) || ex.stopCount() != 0 {
+		t.Fatalf("after the wait: err %v after %d stops, want a refusal and none", err, ex.stopCount())
+	}
+	// By name it is the Fit's best reading that counts, as before.
+	if _, err := m.Ensure(context.Background(), "inkling", "client:b"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A switch whose Client left and that does not get the card either did not find a bad engine, but the card is not left
+// empty.
+func TestOrderPutsBackWhatItReplacedWhenTheCardNeverComes(t *testing.T) {
+	m, ex, _ := orderManager(t)
+	m.timing.grantWait = 20 * time.Millisecond
 	ex.startGate, ex.startEntered = make(chan struct{}), make(chan struct{}, 1)
 	ctx, leave := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -274,7 +382,7 @@ func TestOrderPutsBackWhatItReplacedWhenTheClientLeaves(t *testing.T) {
 func TestOrderWaitNamesWhatHoldsTheCard(t *testing.T) {
 	m, _, now := orderManager(t)
 	r := recipeOf(t, m, "inkling")
-	if why := m.OrderWait(r, true); why != "" {
+	if why := m.OrderWait(r); why != "" {
 		t.Fatalf("a card free to take: %q", why)
 	}
 	for _, c := range []struct {
@@ -287,7 +395,7 @@ func TestOrderWaitNamesWhatHoldsTheCard(t *testing.T) {
 		{"oom", "ran out of GPU memory", func() { m.oom[firstName] = oomMark{at: *now} }, func() { clear(m.oom) }},
 	} {
 		c.set()
-		if why := m.OrderWait(r, true); !strings.Contains(why, c.want) {
+		if why := m.OrderWait(r); !strings.Contains(why, c.want) {
 			t.Errorf("%s: %q, want %q", c.name, why, c.want)
 		}
 		if err := inOrder(m); !errors.Is(err, ErrNoRoom) {
@@ -305,7 +413,7 @@ func TestOrderLimitsOnlyTheOrder(t *testing.T) {
 	m, _, now := orderManager(t)
 	m.order[firstName] = orderMark{until: now.Add(time.Hour), why: "it failed"}
 	r := recipeOf(t, m, "inkling")
-	if why := m.OrderWait(r, true); !strings.Contains(why, "it failed") {
+	if why := m.OrderWait(r); !strings.Contains(why, "it failed") {
 		t.Fatalf("OrderWait %q", why)
 	}
 	if _, err := m.Ensure(context.Background(), "inkling", "client:b"); err != nil {
@@ -314,7 +422,7 @@ func TestOrderLimitsOnlyTheOrder(t *testing.T) {
 	if _, err := m.Down(context.Background(), "inkling"); err != nil {
 		t.Fatal(err)
 	}
-	if why := m.OrderWait(r, true); why != "" {
+	if why := m.OrderWait(r); why != "" {
 		t.Fatalf("after a down: %q", why)
 	}
 }

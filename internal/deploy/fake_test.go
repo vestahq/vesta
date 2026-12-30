@@ -128,8 +128,9 @@ func (f *fakeExec) Start(ctx context.Context, s executor.Spec) (executor.Proc, e
 	return p, nil
 }
 
-// Stop ends the named process with a clean exit, like Berth's stop op.
-func (f *fakeExec) Stop(_ context.Context, name string) error {
+// Stop ends the named process with a clean exit, like Berth's stop op. When ctx ends while it is held on stopGate, the
+// process ends all the same and Stop returns ctx's error, as Berth's does once it has asked for the stop.
+func (f *fakeExec) Stop(ctx context.Context, name string) error {
 	f.mu.Lock()
 	f.stops = append(f.stops, name)
 	gate, serr := f.stopGate, f.stopErr
@@ -139,7 +140,16 @@ func (f *fakeExec) Stop(_ context.Context, name string) error {
 	f.mu.Unlock()
 
 	if gate != nil {
-		<-gate
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			serr = ctx.Err()
+			f.mu.Lock()
+			if p := f.procs[name]; p != nil {
+				p.exit(nil)
+			}
+			f.mu.Unlock()
+		}
 	}
 	if serr != nil {
 		return serr

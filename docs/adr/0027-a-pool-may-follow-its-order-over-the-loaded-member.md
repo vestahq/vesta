@@ -22,9 +22,14 @@ wants the strong one, at the price of a load. Decided:
   Deployment it would stop. If they do not end it stops nothing and the later member answers. Once they end, the card
   is judged again before anything stops.
 - **A switch that fails puts back what it replaced**, with cause `restore`, whether or not the Client still waits.
-- **The Host whose card it is limits the attempts**, since several Hosts may ask for the same one. While another
-  Deployment holds the card, a member takes it by order only 10 minutes after its own last start, whoever asked for
-  that one. After a failure it is not tried for 10 minutes, doubled at each failure in a row up to 2 hours; after a
+- **A switch whose Client leaves goes through**, asked for by order or by name, once it has begun to stop the old
+  Deployment; before that it ends and changes nothing. Without the Client it waits 1 minute at most for the card.
+- **A switch needs a steady reading of the card.** While an engine frees memory its own share trails the card's usage, so
+  for some seconds other processes read as holding less than they do. Fit takes the least of the last 10 s, which
+  forgives the opposite error while an engine loads. A start by order also needs room by their median.
+- **The Host whose card it is limits the attempts**, since several Hosts may ask for the same one. A member
+  takes the card by order only 10 minutes after its own last start, whoever asked for that one, and whether another
+  Deployment holds the card or none does. After a failure it is not tried for 10 minutes, doubled at each failure in a row up to 2 hours; after a
   wait that ran out, 10 minutes. The memory is the process's: a restart or `vesta down MEMBER` clears it. When no later
   member can answer, the limits do not apply: the member starts as any Pool's would.
 - **Across the Fleet, the peer is asked and then decides.** The Host asks the peer's explain, with scope `local`, whether the
@@ -37,8 +42,20 @@ wants the strong one, at the price of a load. Decided:
 
 A model asked for by name, and every other Pool, take the card as they always did. If one asks for `qwen4` while
 `local-smart` has loaded `flash-next`, it gets `qwen4`, and `local-smart` then answers with `qwen4` for the rest of the 10
-minutes. So the two cost at most two loads in 10 minutes. A Pool whose first member is a third model costs one more:
-its load, after which `local-smart` loads `qwen4`, which that Pool stays on if it lists it.
+minutes. So `flash-next` loads by order at most once in 10 minutes, and `qwen4` at most once after each of those: two loads
+per 10 minutes over time, and up to three in one stretch of 10 minutes (`qwen4` just before `flash-next`'s turn, and again
+after it). A failed start and its put-back count the same. A Pool whose first member is a third model costs one more each
+time: its load, after which `local-smart` loads `qwen4`, which that Pool stays on if it lists it. The bound is on what
+the order causes. It does not count `flash-next` asked for by name, a start because no other member can answer, nor what
+follows a restart or a `vesta down`, which clear the memory.
+
+## Tried with the real models, 2026-12-30
+
+The first version was turned off the same day. omp asked for `qwen4` by name every minute or so and gave up after some
+seconds. The request that had begun the switch took its context with it, so `flash-next` stopped, `qwen4` never started, and
+the card was empty. The 10 minutes applied only while another Deployment held the card, so `flash-next` loaded again 110 s
+after its last start. The Fit also read 1.06 GiB held by other processes where there were 2.88. The rules on a Client that
+leaves, on an empty card and on a steady reading are from then.
 
 ## Considered options
 
@@ -49,6 +66,12 @@ its load, after which `local-smart` loads `qwen4`, which that Pool stays on if i
   following its order, which is the case it exists for.
 - A margin on Fit for a switch: the model this was asked for fits with 0.4 GiB to spare at best, so any margin that means
   something would never let it load. A failed start is put back and backed off instead.
+- Put the old model back when the Client of a switch leaves: that is a load too, of a model nobody asked for last, and a Client
+  that gives up sooner than an engine loads would start the same switch at every try and never be answered. Loading what
+  it asked for costs the same once, and answers the next try. It is also what happens already to a Client that leaves
+  after the engine has its card.
+- The median for every Fit: a start on an empty card, or by name, has nothing to lose by trying, and the least forgives a
+  lease that trails while an engine loads.
 - Forward the Pool's name and let the peer resolve it: 0012's reason stands, a Pool may have members on several Hosts.
 
 ## Consequences

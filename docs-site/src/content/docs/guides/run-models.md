@@ -111,6 +111,8 @@ force.
 Two Clients that ask for different Deployments on one card take turns. A switch waits until the requests using the
 current Deployment, including one still waiting for it to load, have finished (at most 10 minutes). Requests for another
 Deployment that arrive meanwhile queue behind the switch; requests for the current Deployment go ahead of it.
+A Client that gives up while the switch waits ends it, and nothing changes. Once Vesta has begun to stop the current
+Deployment the switch goes on without the Client, so the card is not left empty and the next request finds the new one.
 
 ## Choose a model: the Models view
 

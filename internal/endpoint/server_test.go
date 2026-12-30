@@ -77,7 +77,7 @@ func (m *fakeManager) AcquireInOrder(ctx context.Context, name string, cause dep
 	return m.Acquire(ctx, name, cause+" in order")
 }
 
-func (m *fakeManager) OrderWait(r cookbook.Recipe, others bool) string { return m.orderWait[r.ID] }
+func (m *fakeManager) OrderWait(r cookbook.Recipe) string { return m.orderWait[r.ID] }
 
 func (m *fakeManager) Active() (deploy.Status, bool) { return m.active, m.active.Name != "" }
 
