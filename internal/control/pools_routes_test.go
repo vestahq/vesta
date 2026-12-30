@@ -378,3 +378,12 @@ func TestMergePoolsSumsSignalsAndKeptStepsOverTheHosts(t *testing.T) {
 		t.Errorf("kept = %+v, want 4 of 8", k)
 	}
 }
+
+func TestMergePoolsKeepsThePoolsStrategy(t *testing.T) {
+	m := func() []PoolMember { return []PoolMember{{Alias: "a", Requests: map[string]int{}}} }
+	own := []PoolReport{{Name: "by-order", Order: true, Members: m()}, {Name: "anywhere", Fleet: true, Members: m()}}
+	got := mergePools([][]PoolReport{own, own})
+	if !got[0].Order || got[0].Fleet || !got[1].Fleet || got[1].Order {
+		t.Fatalf("merged = order %v/%v fleet %v/%v", got[0].Order, got[1].Order, got[0].Fleet, got[1].Fleet)
+	}
+}
