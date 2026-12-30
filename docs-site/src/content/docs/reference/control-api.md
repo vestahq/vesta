@@ -336,7 +336,8 @@ skipped, exam}`; `exam` is present when an Exam covers the Role: `{exam, referen
 `?sort=smartest|fastest|used` (default `smartest`). The Models view: `{sort, hosts, models}`, this Host first, then each
 peer, with speeds, room and install state. When no recipe of the Catalog runs on any Host's cards, `models` is empty and
 `no_recipes` is `{cards, closest}`: this Host's card ids, and up to three cards that do have recipes, nearest in memory
-first.
+first. A peer's part is reused for 60 s. One that could not be read has status `unreachable`, which is reused for 5 s; the log
+says why, once when it starts and then once an hour.
 
 ### `GET /start`
 
