@@ -74,6 +74,9 @@ type PoolReport struct {
 	Advice    []string       `json:"advice"`
 	// Reserve: the Pool may spend the quota a Plan keeps for the main session.
 	Reserve bool `json:"reserve"`
+	// Order: the Pool applies the order Strategy, so its first member that can answer does, loaded or not (ADR 0027). Then
+	// Avoidable is empty and no advice asks for a faster member first: the owner's order is the point.
+	Order bool `json:"order,omitempty"`
 	// Roles are the Roles of the Harnesses that point at this Pool, each with the member the Strategies keep for it now
 	// and the ones they drop on the way.
 	Roles []roles.Choice `json:"roles"`
@@ -299,7 +302,7 @@ func peerPools(ctx context.Context, d Deps, p fleet.Peer, window string) ([]Pool
 func mergePools(hosts [][]PoolReport) []PoolReport {
 	out := make([]PoolReport, 0, len(hosts[0]))
 	for _, own := range hosts[0] {
-		rep := PoolReport{Name: own.Name, Members: slices.Clone(own.Members), Avoidable: map[string]int{}, Reserve: own.Reserve,
+		rep := PoolReport{Name: own.Name, Members: slices.Clone(own.Members), Avoidable: map[string]int{}, Reserve: own.Reserve, Order: own.Order,
 			Roles: own.Roles, Kept: make([]RoleShare, len(own.Kept)), Clients: []telemetry.PoolClient{}, Recent: []PoolRecent{}}
 		for j, k := range own.Kept {
 			rep.Kept[j] = RoleShare{Harness: k.Harness, Role: k.Role}
@@ -386,7 +389,7 @@ func poolReport(d Deps, cat *cookbook.Catalog, name string, speeds map[string]te
 		return PoolReport{}, err
 	}
 	pool := cat.Pools[name]
-	rep := PoolReport{Name: name, Members: []PoolMember{}, Advice: []string{}, Reserve: pool.Reserve, Roles: []roles.Choice{}, Kept: []RoleShare{}}
+	rep := PoolReport{Name: name, Members: []PoolMember{}, Advice: []string{}, Reserve: pool.Reserve, Order: pool.InOrder(), Roles: []roles.Choice{}, Kept: []RoleShare{}}
 	for _, c := range choices {
 		if c.Pool == name {
 			rep.Roles = append(rep.Roles, c)
@@ -427,7 +430,10 @@ func poolReport(d Deps, cat *cookbook.Catalog, name string, speeds map[string]te
 		}
 		rep.Members = append(rep.Members, m)
 	}
-	rep.Avoidable = avoidable(rep.Members, switches)
+	rep.Avoidable = map[string]int{}
+	if !rep.Order {
+		rep.Avoidable = avoidable(rep.Members, switches)
+	}
 	rep.fillExams()
 	rep.Advice = rep.advice()
 	if on, shadow := pool.Step(); on {
@@ -543,7 +549,7 @@ func (rep *PoolReport) fillExams() {
 // advice is poolAdvice followed by what the Exams covering the Pool's Roles advise: which candidate to add, which
 // member fails its bar, and the order the reports favour.
 func (rep PoolReport) advice() []string {
-	out := poolAdvice(rep.Members)
+	out := poolAdvice(rep.Members, rep.Order)
 	for _, c := range rep.Roles {
 		if c.Exam == nil {
 			continue
@@ -557,8 +563,9 @@ func (rep PoolReport) advice() []string {
 
 // poolAdvice says what to change in a Pool's list: a member cannot start on its Host, a later member on the same Host
 // decodes faster than the first there that can start and takes every request it does (vision and context), since a
-// Host loads its own members in list order (ADR 0012), or no member runs on a Host the report reached.
-func poolAdvice(members []PoolMember) []string {
+// Host loads its own members in list order (ADR 0012), or no member runs on a Host the report reached. A Pool with the
+// order Strategy (inOrder) is not told to list the faster member first.
+func poolAdvice(members []PoolMember, inOrder bool) []string {
 	advice := []string{}
 	first := map[string]*PoolMember{} // per Host
 	for i := range members {
@@ -571,7 +578,7 @@ func poolAdvice(members []PoolMember) []string {
 			advice = append(advice, fmt.Sprintf("%s cannot start on %s: %s", m.Alias, m.Host, m.CannotStart))
 		case f == nil:
 			first[m.Host] = m
-		case m.DecodeTPS > f.DecodeTPS && f.DecodeTPS > 0 && (m.Vision || !f.Vision) && (m.Ctx >= f.Ctx || m.Ctx == 0):
+		case !inOrder && m.DecodeTPS > f.DecodeTPS && f.DecodeTPS > 0 && (m.Vision || !f.Vision) && (m.Ctx >= f.Ctx || m.Ctx == 0):
 			advice = append(advice, fmt.Sprintf("%s decodes faster than %s on %s (%.0f vs %.0f tok/s) and takes every request it does: list it first",
 				m.Alias, f.Alias, m.Host, m.DecodeTPS, f.DecodeTPS))
 		}

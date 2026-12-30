@@ -111,6 +111,28 @@ func TestOfferCapability(t *testing.T) {
 	}
 }
 
+func TestPoolOrderStrategyRoundTripsAndIsOffByDefault(t *testing.T) {
+	const in = `{"local-smart":{"members":["a","b"],"strategies":["order"]}}`
+	var pools map[string]Pool
+	if err := json.Unmarshal([]byte(in), &pools); err != nil {
+		t.Fatal(err)
+	}
+	if p := pools["local-smart"]; !p.InOrder() {
+		t.Fatalf("pool = %+v", p)
+	} else if on, _ := p.Step(); on {
+		t.Fatal("order turns the step Strategy on")
+	}
+	if out, err := json.Marshal(pools); err != nil || string(out) != in {
+		t.Fatalf("marshal = %s, %v; want %s", out, err, in)
+	}
+	if (Pool{}).InOrder() || (Pool{Strategies: []string{StrategyStep}}).InOrder() {
+		t.Fatal("a Pool that does not opt in goes by its order")
+	}
+	if errs := poolCatalog(t, `{"p": {"members": ["a"], "strategies": ["step", "order"]}}`).checkPools(map[string]Recipe{"x/a.chat": {ID: "x/a.chat"}}); len(errs) != 0 {
+		t.Fatalf("check refuses order beside step: %v", errs)
+	}
+}
+
 func TestPoolStepSettingsRoundTripAndAreChecked(t *testing.T) {
 	const in = `{"auto":{"members":["a","b"],"strategies":["step?"],"min_verdicts":3,"unknown":"drop"}}`
 	var pools map[string]Pool
@@ -128,7 +150,7 @@ func TestPoolStepSettingsRoundTripAndAreChecked(t *testing.T) {
 		t.Fatal("a plain Pool applies the step Strategy or has no default")
 	}
 	for bad, want := range map[string]string{
-		`{"auto": {"members": ["a"], "strategies": ["route"]}}`: `names strategy "route"`,
+		`{"auto": {"members": ["a"], "strategies": ["route"]}}`: `names strategy "route": only "step", "step?" and "order" exist`,
 		`{"auto": {"members": ["a"], "min_verdicts": -1}}`:      "min_verdicts",
 		`{"auto": {"members": ["a"], "unknown": "maybe"}}`:      `unknown "maybe"`,
 	} {

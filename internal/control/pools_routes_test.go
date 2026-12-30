@@ -50,6 +50,21 @@ func TestAvoidableCountsSwitchesBetweenMembersThatNamedAnAlias(t *testing.T) {
 	}
 }
 
+// A Pool that goes by its order is not told to list a faster member first, but is told when one cannot start.
+func TestPoolAdviceRespectsTheOwnersOrder(t *testing.T) {
+	members := []PoolMember{
+		{Alias: "flash", Host: "h", Recipe: "r1", Ctx: 1000, DecodeTPS: 40},
+		{Alias: "quick", Host: "h", Recipe: "r2", Ctx: 1000, DecodeTPS: 90},
+		{Alias: "gone", Host: "h", Recipe: "r3", CannotStart: "not installed"},
+	}
+	if got := poolAdvice(members, false); len(got) != 2 {
+		t.Fatalf("advice %q, want the faster member and the one that cannot start", got)
+	}
+	if got := poolAdvice(members, true); len(got) != 1 || !strings.Contains(got[0], "gone cannot start") {
+		t.Fatalf("advice in order %q", got)
+	}
+}
+
 func TestPoolAdvice(t *testing.T) {
 	inkling := PoolMember{Alias: "inkling", Host: "alpaca", Recipe: "r/i", Vision: true, Ctx: 262144, DecodeTPS: 413}
 	caveling := PoolMember{Alias: "caveling", Host: "alpaca", Recipe: "r/c", Vision: true, Ctx: 262144, DecodeTPS: 306}
@@ -71,7 +86,7 @@ func TestPoolAdvice(t *testing.T) {
 		"nothing reached":                {[]PoolMember{unreached}, []string{"no member runs on a Host this report reached"}},
 		"unmeasured first is not judged": {[]PoolMember{{Alias: "new", Host: "alpaca", Recipe: "r/n", Vision: true, Ctx: 262144}, inkling}, nil},
 	} {
-		got := poolAdvice(c.members)
+		got := poolAdvice(c.members, false)
 		if len(got) != len(c.want) || !slices.EqualFunc(got, c.want, strings.Contains) {
 			t.Errorf("%s: advice %q, want %q", name, got, c.want)
 		}

@@ -15,7 +15,7 @@ import { replayBody, replayKey, stripHTML, vsHTML } from "./poolreplay.js";
 import { change, changedMembers, emptyWhatIf, peerNote, resetMember, scenarioHTML, scenarioOf, setSwitch, tokensAt, whatIfBody, whatIfCount, whatIfHTML, whatIfNote, winnerLine } from "./poolscenario.js";
 import {
   addMember, canSave, memberKey, draftOf, editBarHTML, editBody, moveMember, poolOf, problemNodes, removeMember, rolloutDone, rolloutEntry, rolloutHTML,
-  sameDraft, withMinVerdicts, withStepMode, withUnknown,
+  sameDraft, withMinVerdicts, withOrder, withStepMode, withUnknown,
 } from "./pooledit.js";
 import { examStatusText, examTone, poolReasonText, skipText } from "./reasons.js";
 import { clientLabel, providerName } from "./requests.js";
@@ -239,12 +239,13 @@ export function poolHTML(pool, focus = "", confirm = "", graph = "", replay = ""
     : `<p class="fsub">No request named this Pool in 7 days.</p>`;
   const advice = (pool.advice || []).length ? `<ul class="plain advice">${pool.advice.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : "";
   const reserve = pool.reserve ? `<span class="chip" title="This Pool may spend the quota a Plan keeps for the main session">reserve</span>` : "";
+  const order = pool.order ? `<span class="chip" title="The first member that can answer does, even when a later one is loaded">in list order</span>` : "";
   const id = esc(pool.name);
   const tool = edit.editing ? `<span class="chip pe-chip" data-editing-chip>Editing</span>`
     : edit.can ? `<button type="button" class="btn sm pe-start" data-edit-start data-pool="${id}"${edit.busy ? ` disabled title="Finish editing ${esc(edit.busy)} first"` : ""}>Edit ${id}</button>`
     : edit.why ? `<span class="fsub pe-note" data-edit-why>${esc(edit.why)}</span>` : "";
   return `<section class="card panel pool${focus === pool.name ? " focus" : ""}" id="pool-${id}" data-pool="${id}"${edit.editing ? ` data-editing="1"` : ""} aria-labelledby="pool-h-${id}">` +
-    `<div class="panel-head"><h2 id="pool-h-${id}" tabindex="-1" class="mono">${id}</h2>${reserve}${tool}<span class="fsub psum">${esc(poolSummary(pool))}</span></div>` +
+    `<div class="panel-head"><h2 id="pool-h-${id}" tabindex="-1" class="mono">${id}</h2>${order}${reserve}${tool}<span class="fsub psum">${esc(poolSummary(pool))}</span></div>` +
     `<div class="pg-slot" data-pool="${id}">${graph}</div>${replay}<div class="pe-slot" data-pool="${id}">${edit.slot || ""}</div>` +
     `<div class="pool-grid"><div class="pool-who"><h3 class="sub-h">Sent by</h3>${roles}</div><div class="pool-who"><h3 class="sub-h">Clients, last 7 days</h3>${clients}</div></div>` +
     `${stepHTML(pool)}<h3 class="sub-h">Newest requests</h3>${recent}${advice}${edit.editing ? "" : orderHTML(pool, confirm === pool.name)}</section>`;
@@ -857,7 +858,10 @@ function editClick(e, ev) {
     changeDraft(ed, next, `${b.hasAttribute("data-add-alias") ? b.dataset.addAlias : b.dataset.addModel} added to ${ed.pool} as member ${next.members.length}.`);
     slotEl(".pe-slot", ed.pool)?.querySelector("[data-edit-add]")?.focus();
   } else if (b.hasAttribute("data-edit-step")) changeDraft(ed, withStepMode(ed.draft, b.dataset.editStep), `Step Strategy: ${b.textContent}.`);
-  else if (b.hasAttribute("data-edit-unknown")) changeDraft(ed, withUnknown(ed.draft, b.dataset.editUnknown), `A member with no evidence is ${b.dataset.editUnknown === "drop" ? "dropped" : "kept"}.`);
+  else if (b.hasAttribute("data-edit-order")) {
+    const on = b.dataset.editOrder === "order";
+    changeDraft(ed, withOrder(ed.draft, on), on ? "The first member that can answer goes first." : "The loaded member goes first.");
+  } else if (b.hasAttribute("data-edit-unknown")) changeDraft(ed, withUnknown(ed.draft, b.dataset.editUnknown), `A member with no evidence is ${b.dataset.editUnknown === "drop" ? "dropped" : "kept"}.`);
   else if (b.hasAttribute("data-edit-save")) void save(ed);
   else if (b.hasAttribute("data-edit-discard")) stopEdit(ed.pool, sameDraft(ed.draft, ed.spec) ? "" : `Discarded the changes to ${ed.pool}`);
   else if (b.hasAttribute("data-edit-sheet")) {

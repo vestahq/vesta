@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addMember, canSave, checkLine, conflictHTML, diffCounts, diffHTML, diffSummary, draftOf, editBarHTML, editBody, moveMember, pickerHTML, poolOf,
-  problemNodes, removeMember, rolloutDone, rolloutEntry, rolloutHTML, sameDraft, stepMode, withMinVerdicts, withStepMode, withUnknown,
+  addMember, canSave, checkLine, conflictHTML, diffCounts, diffHTML, diffSummary, draftOf, editBarHTML, editBody, inOrder, moveMember, pickerHTML, poolOf,
+  problemNodes, removeMember, rolloutDone, rolloutEntry, rolloutHTML, sameDraft, stepMode, withMinVerdicts, withOrder, withStepMode, withUnknown,
 } from "../assets/pooledit.js";
 
 const spec = { members: ["glimmer", "inkling", { plan: "max", model: "claude-sonnet-5-5", surplus: true }], strategies: [], min_verdicts: 0, unknown: "", reserve: false };
@@ -47,6 +47,19 @@ test("the step Strategy is Off, Shadow or On; Off forgets what only it reads, an
   assert.equal(withMinVerdicts(d, "").min_verdicts, 0);
   assert.equal(withMinVerdicts(d, "-3").min_verdicts, 0);
   assert.equal(withUnknown(d, "keep").unknown, "", "keep is the Cookbook's default, written as nothing");
+});
+
+test("which member goes first is the order Strategy; it and the step Strategy leave each other alone, and a save sends both", () => {
+  let d = draftOf({ ...spec, strategies: ["order"] });
+  assert.equal(inOrder(d), true);
+  assert.equal(inOrder(draftOf(spec)), false);
+  d = withStepMode(d, "on");
+  assert.deepEqual(d.strategies, ["order", "step"], "a change of the step Strategy keeps the order");
+  assert.deepEqual(editBody("local-smart", "sha256:aa", moveMember(d, 0, 1)).strategies, ["order", "step"], "and so does moving a member");
+  assert.deepEqual(withOrder(d, true).strategies, ["step", "order"], "it is never written twice");
+  assert.deepEqual(withOrder(d, false).strategies, ["step"]);
+  assert.match(editBarHTML(editing({ draft: d })), /data-edit-order="order" aria-pressed="true">First in the list/);
+  assert.match(editBarHTML(editing()), /data-edit-order="loaded" aria-pressed="true">The loaded one/);
 });
 
 test("the dry run and the save send the whole Pool; a dry run takes the file's uncommitted changes, a save only when told to", () => {

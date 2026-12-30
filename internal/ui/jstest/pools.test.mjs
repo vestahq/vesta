@@ -167,6 +167,8 @@ test("a Pool of the Cookbook has an Edit button; one that is being edited says s
   assert.match(busy, /data-edit-start data-pool="auto" disabled title="Finish editing small first"/);
   const editing = poolHTML({ ...pool, proposal: ["a"] }, "", "", "", "", { editing: true, slot: `<div class="pe">bar</div>` });
   assert.match(editing, /data-editing-chip>Editing<\/span>/);
+  assert.match(poolHTML({ name: "local-smart", members: [], order: true }), /<span class="chip" title="[^"]*">in list order<\/span>/);
+  assert.doesNotMatch(poolHTML({ name: "auto", members: [] }), /in list order/);
   assert.match(editing, /data-editing="1"/);
   assert.match(editing, /<div class="pe-slot" data-pool="auto"><div class="pe">bar<\/div><\/div>/);
   assert.doesNotMatch(editing, /data-edit-start|Apply proposed order/, "the proposed order waits until the editing is done");

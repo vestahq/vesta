@@ -194,6 +194,8 @@ request recorded before they were kept or served through a peer. None of it is c
 `step` is present for a Pool with the step Strategy: `{mode, min_verdicts, unknown, classes, evidence}`, where `mode` is `on` or
 `shadow`, `evidence` is, per member and class, `fit`, `unfit` or `unknown`, and `classes` has, per class that saw a
 request, `{class, requests, rerouted, ok, errors, cancelled, rerouted_ok, rerouted_errors, rerouted_cancelled}`.
+`order` is `true` for a Pool with the order Strategy; its `avoidable` is then empty.
+
 `proposal` is the order of members the saved Auditions and Exams favour, when it differs from the Pool's.
 
 `cookbook` is this Host's own Cookbook as an edit starts from it, whatever `?fleet=1` says: `{head, pools_base, pools, dirty}`. `head` is
@@ -315,7 +317,8 @@ The reply is `{host, at, pool, kind, scope, needs, unused, endpoint, choice, mem
   source}`: `verdict` is `pass`, `fail`, `prefer` (the member goes first), `info` (it does not decide here) or
   `unknown` (only another Host can say); `source` names the peer that said it. Every check is evaluated, so a member
   shows what else would drop it.
-- Check ids: `served`, `host`, `step`, `vision`, `context`, `fits`, `group`, `loaded` and `ready_on_peer` for an Alias member,
+- Check ids: `served`, `host`, `step`, `vision`, `context`, `fits`, `group`, `loaded`, `ready_on_peer` and `order` (only in a Pool with the
+  order Strategy, and in the answer to a peer: whether a Pool's order may switch the card to the member now) for an Alias member,
   and `plan_held`, `ceiling`, `quota`, `pace`, `surplus`, `reserve`, `step` and `endpoint` for a Provider member.
 - `peers` is, per peer read, `{host, asked, answered, age_ms}`: `asked` lists `ps`, `status` and `explain`, `age_ms` is
   the age of the cached state read (0 for a fresh read). `notes` say what the reply could not: a peer that did not

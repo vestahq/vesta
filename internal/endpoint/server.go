@@ -30,6 +30,11 @@ import (
 type Manager interface {
 	// Acquire returns once name's Deployment is Ready, and keeps it from being switched away until release is called.
 	Acquire(ctx context.Context, name string, cause deploy.Cause) (st deploy.Status, release func(), err error)
+	// AcquireInOrder is Acquire for a member a Pool's order asks for ahead of others that can answer (ADR 0027).
+	AcquireInOrder(ctx context.Context, name string, cause deploy.Cause) (st deploy.Status, release func(), err error)
+	// OrderWait says why AcquireInOrder would not start r now, "" when it would; others is whether another Deployment
+	// holds the card.
+	OrderWait(r cookbook.Recipe, others bool) string
 	// Active returns the Deployment that holds the card, Ready or loading; ok is false when none does.
 	Active() (st deploy.Status, ok bool)
 	// Loaded returns every Deployment that holds the card, Ready or loading: several when a Group shares it.
@@ -81,8 +86,9 @@ type Deps struct {
 	Room        func() fit.Report // what this Host says of its recipes: room verdict and install state; nil sends none
 	Control     http.Handler      // the control API, for peers' /v1/vesta/control/ calls; nil answers 404
 	// RecipeFit reports whether a recipe can start on this Host's card right now, for the Pool's member choice;
-	// nil means every recipe passes. why is the reason it cannot, or a note on one that can ("" for none): the text
-	// GET /pools shows as cannot_start.
+	// nil means every recipe passes. The card counts as free of Vesta's own Deployments, which a start replaces. why is
+	// the reason it cannot, or, when ok, what the start will be refused for all the same (no room, not installed; "" for
+	// nothing): the text GET /pools shows as cannot_start.
 	RecipeFit func(r cookbook.Recipe) (ok bool, why string)
 	// CardState reports this Host's cards that fell off the bus and why none can be used ("" when they can), for
 	// /v1/vesta/hello; nil means no card problem is known.
@@ -116,6 +122,9 @@ type Server struct {
 	psMu sync.Mutex
 	ps   map[string]*psEntry // peer name -> its Ready recipes as last read (peerPS), guarded by psMu
 
+	saysMu sync.Mutex
+	says   map[string]sayEntry // memberKey -> what its peer last said of it (peerSays), guarded by saysMu
+
 	contestedMu sync.Mutex
 	contested   map[string]contestedMemo // recipe -> its last start refused for a contested card (noteContested), guarded by contestedMu
 
@@ -131,7 +140,7 @@ func New(d Deps) *Server {
 		peers = peerapi.New()
 	}
 	return &Server{deps: d, upstream: http.DefaultClient, peers: peers, bodyLimit: maxBody,
-		bodyTimeout: d.Host.BodyTimeout(), cards: map[string]cardsCache{}, ps: map[string]*psEntry{}, contested: map[string]contestedMemo{}, ev: map[string]map[string]roles.MemberEvidence{}}
+		bodyTimeout: d.Host.BodyTimeout(), cards: map[string]cardsCache{}, ps: map[string]*psEntry{}, says: map[string]sayEntry{}, contested: map[string]contestedMemo{}, ev: map[string]map[string]roles.MemberEvidence{}}
 }
 
 // Handler returns the routes behind API-key auth.

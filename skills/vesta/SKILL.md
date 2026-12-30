@@ -62,7 +62,7 @@ that fell off the bus, a refused Cookbook commit, units stopped for a model, Kee
 
 Deployment `state` is `starting`, `ready`, `drained`, `stopped` or `failed`. For a `failed` one, `detail` is the engine's
 line and `log` the file to read. `cause` says why it is in that state (`cli`, `switch`, `oom`, `timeout`, `gpu-lost`,
-`gpu-unusable`, `berth`, `claim-ended`, `orphan`, `start`, `stop`, and with a value after a colon `claim:RULE`, `exit:CODE`
+`gpu-unusable`, `berth`, `claim-ended`, `restore`, `orphan`, `start`, `stop`, and with a value after a colon `claim:RULE`, `exit:CODE`
 and `client:NAME`).
 
 ## Tasks

@@ -155,6 +155,9 @@ func printPool(out io.Writer, rep control.PoolReport) {
 		}
 	}
 	printSignals(out, rep)
+	if rep.Order {
+		printWrapped(out, "  ", "    ", "order Strategy: the first member that can answer does, even when a later one is loaded")
+	}
 	printStep(out, rep)
 	total, byClient := 0, make([]string, 0, len(rep.Avoidable))
 	for _, c := range slices.SortedFunc(maps.Keys(rep.Avoidable), func(a, b string) int {
@@ -163,11 +166,13 @@ func printPool(out io.Writer, rep control.PoolReport) {
 		total += rep.Avoidable[c]
 		byClient = append(byClient, fmt.Sprintf("%s %d", c, rep.Avoidable[c]))
 	}
-	line := fmt.Sprintf("switches it would have avoided: %d", total)
-	if total > 0 {
-		line += " (" + strings.Join(byClient, ", ") + ")"
+	if !rep.Order { // with its order ahead of the loaded member, a Pool avoids no switch
+		line := fmt.Sprintf("switches it would have avoided: %d", total)
+		if total > 0 {
+			line += " (" + strings.Join(byClient, ", ") + ")"
+		}
+		printWrapped(out, "  ", "    ", line)
 	}
-	printWrapped(out, "  ", "    ", line)
 	for _, k := range rep.Kept {
 		printWrapped(out, "  ", "    ", keptLine(k))
 	}

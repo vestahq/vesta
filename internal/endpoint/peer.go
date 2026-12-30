@@ -89,6 +89,9 @@ func (s *Server) forwardPool(w http.ResponseWriter, r *http.Request, c candidate
 	if c.ifActive {
 		set[ifActiveHeader] = "1"
 	}
+	if c.inOrder {
+		set[orderHeader] = "1"
+	}
 	if c.why != "" {
 		set[poolWhyHeader] = c.why
 	}
@@ -159,7 +162,7 @@ func (s *Server) peerRequest(r *http.Request, p fleet.Peer, client clients.Clien
 	if err != nil {
 		return nil, fmt.Errorf("build peer request: %w", err)
 	}
-	up.Header = upstreamHeader(r, originHeader, poolHeader, poolReasonHeader, ifActiveHeader)
+	up.Header = upstreamHeader(r, originHeader, poolHeader, poolReasonHeader, ifActiveHeader, orderHeader)
 	up.Header.Set("Authorization", "Bearer "+token)
 	up.Header.Set(originHeader, client.Name)
 	setForwardedFor(up.Header, r, client)

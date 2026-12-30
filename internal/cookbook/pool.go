@@ -17,7 +17,8 @@ type Pool struct {
 	Members []PoolMember `json:"members"`
 	Reserve bool         `json:"reserve,omitempty"`
 	// Strategies are the Strategies the endpoint applies to each request beyond the built-in ones: "step" keeps the
-	// members fit for what the step asks; "step?" classifies and records what it would drop, and drops nothing.
+	// members fit for what the step asks; "step?" classifies and records what it would drop, and drops nothing; "order"
+	// drops nothing and makes the list order decide, ahead of the member that already holds a card (ADR 0027).
 	Strategies []string `json:"strategies,omitempty"`
 	// MinVerdicts is the fewest judged pairs an Audition group needs to count as evidence for a class (0: the default,
 	// DefaultMinVerdicts).
@@ -27,10 +28,11 @@ type Pool struct {
 	Unknown string `json:"unknown,omitempty"`
 }
 
-// The step Strategy's names in Pool.Strategies, and the values of Pool.Unknown.
+// The Strategies of Pool.Strategies, and the values of Pool.Unknown, which only the step Strategy reads.
 const (
 	StrategyStep       = "step"
 	StrategyStepShadow = "step?"
+	StrategyOrder      = "order"
 	UnknownKeep        = "keep"
 	UnknownDrop        = "drop"
 	// DefaultMinVerdicts is Pool.MinVerdicts when it is 0.
@@ -49,6 +51,10 @@ func (p Pool) Step() (on, shadow bool) {
 	}
 	return on, shadow
 }
+
+// InOrder reports whether the Pool applies the order Strategy: the first member in the list that can answer does, even
+// when a later one holds the card.
+func (p Pool) InOrder() bool { return slices.Contains(p.Strategies, StrategyOrder) }
 
 // MinVerdictsOrDefault is the fewest judged pairs a group needs as evidence.
 func (p Pool) MinVerdictsOrDefault() int {
@@ -183,8 +189,8 @@ func (c *Catalog) checkPools(byID map[string]Recipe) []error {
 		}
 		pool := c.Pools[name]
 		for _, st := range pool.Strategies {
-			if st != StrategyStep && st != StrategyStepShadow {
-				bad("names strategy %q: only %q and %q exist", st, StrategyStep, StrategyStepShadow)
+			if st != StrategyStep && st != StrategyStepShadow && st != StrategyOrder {
+				bad("names strategy %q: only %q, %q and %q exist", st, StrategyStep, StrategyStepShadow, StrategyOrder)
 			}
 		}
 		if pool.MinVerdicts < 0 {

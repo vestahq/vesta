@@ -110,12 +110,13 @@ export function whatIfCount(state) {
 
 const isLocal = (m, reply) => m.kind === "alias" && m.host === reply.host;
 
-// LOADED_CHECKS are the ids of the checks whose "goes first" verdict says the member is ready: loaded on this Host, ready on a peer.
+// LOADED_CHECKS are the ids of the checks that say the member is ready, by "goes first": loaded on this Host, ready on a
+// peer. In a Pool that goes by its order, loaded moves nobody ahead and says it by passing.
 const LOADED_CHECKS = ["loaded", "ready_on_peer"];
 
 // realLoaded is whether the member holds its Host's card in the reply it is given (the real state when the reply has no what-if).
 export function realLoaded(m) {
-  return (m?.checks || []).some((c) => LOADED_CHECKS.includes(c.id) && c.verdict === "prefer");
+  return (m?.checks || []).some((c) => LOADED_CHECKS.includes(c.id) && (c.verdict === "prefer" || c.verdict === "pass"));
 }
 
 // realGroupLoaded is whether the member's Group partner is loaded, as the reply says.

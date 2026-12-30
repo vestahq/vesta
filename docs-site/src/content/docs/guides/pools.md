@@ -13,7 +13,8 @@ members, on whichever Host of the Fleet serves it:
 - Members that cannot take the request drop out: a request with an image needs vision, and its prompt and reply budget,
   estimated high from the body, must fit the member's context.
 - If the Deployment that holds this Host's card, Ready or still loading, is one of the members left, it answers. When a
-  [Group](/docs/guides/groups/) keeps several members loaded, the first of them in list order answers.
+  [Group](/docs/guides/groups/) keeps several members loaded, the first of them in list order answers. A Pool can opt out
+  of this and [follow its list order](#following-the-list-order) instead.
 - Otherwise, if one of them is Ready on a peer, the request goes there; one still loading on a peer does not count,
   since vLLM may take minutes where a load here takes seconds. The Host asks the peer's `GET /ps` at that moment (1 s
   at most), and the peer serves it only if the member still holds its card, else answers 409 and loads nothing. A peer
@@ -66,6 +67,47 @@ omp extension asks `POST /v1/vesta/choose` with the step's shape too, so a Role'
 goes through the same test. Each request's record keeps its class and the members dropped (`?` before them in
 shadow), and `vesta pools` and the Pools view show, per member and class, what the evidence says, and per class
 the requests seen, those rerouted and how both ended (ok, error, cancelled).
+
+### Following the list order
+
+A Pool goes to the member that is already loaded, so a Pool of two models that cannot be loaded together keeps answering with
+whichever one everything else uses. With the *order* Strategy the list decides instead: the first member that can take the
+request and can answer does, even if that means switching the card from a later one.
+
+```json
+{
+  "local-smart": {"members": ["inkling", "caveling"], "strategies": ["order"]}
+}
+```
+
+In the web UI it is *Goes first: First in the list* on the Pool's [editor](#edit-a-pool-in-the-web-ui). It goes with
+`step` (`["step", "order"]`): that one drops the unfit members, then the order picks among the rest. Off unless you add it.
+
+**When the first member cannot answer, the next does, and the Client sees no error.** That is when it does not fit, is not
+installed or its Host is down; when a game's claim, a [Keep](/docs/guides/run-models/) or `vesta free` has the card; and
+when its engine fails to load. If the card has no member that may start, as with `vesta free` and every member on that
+Host, the request gets the 409 any Pool gives.
+
+**What a switch does, and how often:**
+
+- Fit judges the room there is once the loaded model is gone, not what is free now. A member that is loaded keeps answering
+  even if other programs have since taken memory it would need to start.
+- It waits for the requests running on the loaded model, for up to 1 minute (or `timings.switch_wait`, when that is shorter),
+  and never cuts one off. If they do not end, nothing is stopped and the loaded model answers.
+- If the new model fails to load, the one it replaced is loaded again at once. The next try waits 10 minutes, then 20, 40
+  and so on up to 2 hours while it keeps failing. After an out-of-memory it also waits until other programs hold
+  512 MiB less than they did.
+- While another model holds the card, a member takes it at most once every 10 minutes, counted from its last start. So
+  a Client that keeps asking for the later member by name gets it, the Pool answers with it too for the rest of those 10
+  minutes, and the two do not trade the card at every request. The same goes for a request that only the later member can
+  take, such as an image or a long prompt: it switches the card, and the first member has it back after those minutes.
+
+Each Host keeps these limits for its own card, whichever Host was asked. `vesta pools explain` says when one applies and until
+when, on the member's *Order* check, and `vesta down MEMBER` (or a restart of `vesta serve`) forgets them. The request that
+causes a switch waits for the load.
+
+**Update every Host before you add it.** A `vesta` that does not know the Strategy refuses the whole Cookbook commit and
+stays on the one it had. A peer on an older `vesta` is never asked to switch: its members count only while they are loaded.
 
 When the saved Auditions and Exams favour another order of a Pool's members (those fit for the most classes first, ties
 in your order), `vesta pools` adds an advice line and the Pools view offers *Apply proposed order*, which shows the
@@ -125,7 +167,8 @@ window), asking each peer: its members in order with the Host that serves each, 
 requests each answered and why (`ready` without a switch, `first` or `context` with a load), how many times each
 loaded on its Host whoever asked, the switches the Pool would have avoided per client (requests that named a member's
 Alias and switched a card away from another member that takes what they needed), advice such as a later member on the
-same Host that is faster and takes everything the first does, and the peers it could not reach.
+same Host that is faster and takes everything the first does, and the peers it could not reach. A Pool that follows its
+order says so, and has neither avoided switches nor that advice.
 
 ## Edit a Pool in the web UI
 
@@ -139,6 +182,7 @@ Cookbook's `pools.json`, and a peer's view never edits.
 - **Add a member** opens a list below the graph: the Aliases some Host of the Fleet serves, with the Host and Capability,
   and the Provider models of the Plans. One that cannot join is disabled with its reason: it is already a member, it is
   of another Capability than the Pool's, or its Plan has a key.
+- **Goes first** is *The loaded one* or *First in the list*, the order Strategy ([Following the list order](#following-the-list-order)).
 - **Step Strategy** is *Off*, *Shadow* or *On*; Shadow and On also show what a member with no evidence does (*Keep* or
   *Drop*) and how many judged pairs a group needs ([Choosing by what the step asks](#choosing-by-what-the-step-asks)).
 - **The graph follows the change.** The path lit is the one the Pool as edited takes, so you see where a request goes
@@ -149,7 +193,7 @@ Cookbook's `pools.json`, and a peer's view never edits.
   changes, and *Show the diff* opens that change. *Discard* drops it. On a phone the controls are a sheet fixed to the
   bottom of the screen: collapsed it keeps the check, Save and Discard and the winner sentence, and its handle opens the rest.
 
-<figure class="vesta-shot"><a href="/docs/shots/pools-edit.png"><img class="shot" src="/docs/shots/pools-edit.png" width="1084" height="1304" alt="The auto Pool being edited: its nodes with handles and Move and remove buttons, glimmer moved to first place and the step Strategy On, the line that vesta cookbook check is clean with one line changed, Save and Discard, and the diff of vesta/pools.json" loading="lazy" decoding="async"></a></figure>
+<figure class="vesta-shot"><a href="/docs/shots/pools-edit.png"><img class="shot" src="/docs/shots/pools-edit.png" width="1084" height="1361" alt="The auto Pool being edited: its nodes with handles and Move and remove buttons, glimmer moved to first place, Goes first on The loaded one and the step Strategy On, the line that vesta cookbook check is clean with one line changed, Save and Discard, and the diff of vesta/pools.json" loading="lazy" decoding="async"></a></figure>
 
 **Save** replaces that Pool's entry in the Cookbook's `vesta/pools.json` and leaves every other entry as it was, commits the
 file, pushes it and loads the Cookbook on this Host at once, so this Host serves the new Pool and its dry runs answer for
@@ -219,7 +263,7 @@ forwarded to a peer and whether the answer would load the model; the lines after
 endpoint tries them. With `--harness` and `--role` the **choice** is what that Harness's Role would use, which may be a
 Provider model the endpoint never answers with; it names the members it passed over and why. Below, each member in the
 Pool's order is `winner`, `next`, `standby`, `dropped by CHECK` or `kept` (a Provider member its Plan keeps), with every check
-made of it: `pass`, `fail` (it drops out), `prefer` (it goes first), `info` (the check does not decide here) or `unknown`
+made of it (a Pool that follows its order has one more, *Order*): `pass`, `fail` (it drops out), `prefer` (it goes first), `info` (the check does not decide here) or `unknown`
 (only another Host can say, as with the Fit of a member on a peer, which that peer judges when the request arrives). All
 checks are made for every member, so a dropped member also shows what else would have dropped it. A request the Pool would
 refuse, such as an image with no member that has vision, prints the status and text a real request would get.

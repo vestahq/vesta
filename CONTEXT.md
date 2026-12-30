@@ -238,11 +238,13 @@ the default Pool. Unlike an Alias it names no recipe, so telemetry records the m
 _Avoid_: router, route (forwarding to another Host), dynamic alias, auto model, role
 
 **Strategy**:
-A test that keeps only the members fit to answer. Roles applies the Plan-held, ceiling and Pace tests
+A test that keeps only the members fit to answer, or a preference among them. Roles applies the Plan-held, ceiling and Pace tests
 (`internal/roles`) when it recommends a model per Harness. The *step* Strategy, which a Pool opts into in `pools.json`,
 classifies each request by its shape (tools offered, context size) into a Class that is an Audition group, and drops the
 members a saved Audition says are unfit for it (a passing Exam makes a member fit for every class); with `step?` it only
-records what it would drop. The endpoint applies it to each request and `/v1/vesta/choose` to a step's shape. Not built:
+records what it would drop. The endpoint applies it to each request and `/v1/vesta/choose` to a step's shape. The *order*
+Strategy, the one preference, drops nobody: the first member in the list that can answer does, even when a later one
+holds the card, which the endpoint would otherwise prefer (ADR 0027). Not built:
 a decision model's classification, and the Local test below. A Pool may have several; the member that answers is
 chosen among those all of them keep.
 _Avoid_: criterion, selector, filter, rule
