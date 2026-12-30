@@ -79,6 +79,8 @@ type timing struct {
 	backoffMin, backoffMax time.Duration
 	// switchWait bounds how long a switch waits for the requests using the Deployment it stops (see awaitIdle).
 	switchWait time.Duration
+	// orderEvery, orderFailMax and orderDrain bound the switches a Pool's order asks for (see order.go).
+	orderEvery, orderFailMax, orderDrain time.Duration
 	// sampleWait bounds how long a start waits for a telemetry sample taken after it stopped an orphan (awaitSample).
 	sampleWait time.Duration
 	// readingLag is how stale the card reading of a sample can be: while a Deployment is active the Sampler reads the
@@ -96,6 +98,9 @@ func timingOf(h config.Host) timing {
 		backoffMin:   time.Second,
 		backoffMax:   30 * time.Second,
 		switchWait:   h.SwitchWait(),
+		orderEvery:   10 * time.Minute,
+		orderFailMax: 2 * time.Hour,
+		orderDrain:   min(time.Minute, h.SwitchWait()),
 		sampleWait:   5 * time.Second,
 		readingLag:   1200 * time.Millisecond,
 	}
@@ -168,6 +173,8 @@ type Manager struct {
 	// oomMark). otherHolds reads what other processes hold on the card now (fit.OtherHolds).
 	oom        map[string]oomMark
 	otherHolds func() (uint64, bool)
+	// order holds, per Deployment name, what limits its next start by a Pool's order (see orderMark).
+	order map[string]orderMark
 	// gpuLost lists the PCI bus ids of this Host's lost cards, or is nil when the Host does not track them (SetGPULost).
 	gpuLost func() []string
 	// gpuUnusable is why no card of this Host can be used, "" when they can, or nil when the Host does not track it
@@ -215,6 +222,7 @@ func New(h config.Host, cat *cookbook.Live, ex executor.Executor, st *telemetry.
 		runs:   map[string]*run{},
 		stale:  map[string]bool{},
 		oom:    map[string]oomMark{},
+		order:  map[string]orderMark{},
 		kept:   keepState{by: map[string]Keep{}},
 		now:    time.Now,
 	}
@@ -397,11 +405,14 @@ func (m *Manager) Down(ctx context.Context, name string) ([]Halted, error) {
 	if key == "" || key == m.wanted {
 		m.wanted = ""
 	}
-	// Taking a Deployment down is the operator's answer to its out-of-memory: the next start is a fresh try.
+	// Taking a Deployment down is the operator's answer to its out-of-memory, or to an order that waits: the next start
+	// is a fresh try.
 	if key == "" {
 		clear(m.oom)
+		clear(m.order)
 	} else {
 		delete(m.oom, key)
+		delete(m.order, key)
 	}
 	m.mu.Unlock()
 	if err := m.retryStuck(ctx); err != nil {

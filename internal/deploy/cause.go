@@ -21,6 +21,7 @@ const (
 	CauseSwitch      Cause = "switch"                   // another model took the card
 	CauseBerth       Cause = "berth"                    // the executor took the card back for a reason of its own
 	CauseClaimEnded  Cause = "claim-ended"              // the resume after the last claim ended
+	CauseRestore     Cause = "restore"                  // the Deployment a Pool's order replaced, started again after the new one failed
 	CauseOrphan      Cause = "orphan"                   // an engine no Deployment owned, stopped at start
 )
 

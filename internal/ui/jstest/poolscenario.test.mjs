@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { change, changedMembers, emptyWhatIf, harnessesOf, peerNote, posAt, resetMember, rolesOf, scenarioHTML, scenarioOf, setSwitch, SLIDER_MAX, switchesFor, tokensAt, whatIfBody, whatIfCount, whatIfHTML, whatIfNote, winnerLine } from "../assets/poolscenario.js";
+import { change, changedMembers, emptyWhatIf, harnessesOf, peerNote, posAt, realLoaded, resetMember, rolesOf, scenarioHTML, scenarioOf, setSwitch, SLIDER_MAX, switchesFor, tokensAt, whatIfBody, whatIfCount, whatIfHTML, whatIfNote, winnerLine } from "../assets/poolscenario.js";
 import { graphSlotHTML, PRESETS } from "../assets/pools.js";
 
 const check = (id, verdict, why = id) => ({ id, strategy: id, verdict, needs_request: false, why });
@@ -100,6 +100,13 @@ test("a switch shows the scenario's state, else the real one; the Group partner 
   assert.ok(!on(gamed, "loaded") && on(gamed, "card_taken"), "the game took the card from inkling");
   assert.doesNotMatch(gamed, /data-whatif-reset [^>]*disabled/);
   assert.equal(whatIfHTML(emptyWhatIf(), { member: "x", kind: "alias", host: "dev", checks: [] }, real, real, "auto").includes("group_partner_loaded"), false);
+});
+
+test("a loaded member of a Pool that goes by its order counts as loaded, though its check only passes", () => {
+  const m = (verdict) => ({ member: "qwen4", checks: [{ id: "loaded", verdict }] });
+  assert.equal(realLoaded(m("pass")), true);
+  assert.equal(realLoaded(m("prefer")), true);
+  assert.equal(realLoaded(m("info")), false);
 });
 
 test("a dot goes on each member whose state differs from the real one, and on none while the scenario sets nothing or only what is real", () => {

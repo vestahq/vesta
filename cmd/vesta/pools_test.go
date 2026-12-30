@@ -43,6 +43,21 @@ func TestPrintPoolLabelsItsColumnsAndShowsWindowsAsTheCookbookNamesThem(t *testi
 	}
 }
 
+func TestPrintPoolSaysAPoolGoesByItsOrder(t *testing.T) {
+	var out bytes.Buffer
+	rep := control.PoolReport{Name: "local-smart", Order: true, Members: []control.PoolMember{{Alias: "flash", Host: "alpaca", Recipe: "r"}}, Avoidable: map[string]int{}}
+	printPool(&out, rep)
+	if got := out.String(); !strings.Contains(got, "order Strategy: the first member that can answer") || strings.Contains(got, "would have avoided") {
+		t.Errorf("a Pool in order:\n%s", got)
+	}
+	rep.Order = false
+	out.Reset()
+	printPool(&out, rep)
+	if got := out.String(); strings.Contains(got, "order Strategy") || !strings.Contains(got, "would have avoided: 0") {
+		t.Errorf("a Pool without it:\n%s", got)
+	}
+}
+
 func TestPrintPoolShowsTheSignalsOfTheMembersThatHaveAnyAndEachRolesKeptShare(t *testing.T) {
 	var out bytes.Buffer
 	printPool(&out, control.PoolReport{Name: "default", Members: []control.PoolMember{

@@ -40,10 +40,11 @@ func (k fakeKeys) List() []clients.Client {
 
 type fakeManager struct {
 	status    deploy.Status
-	err       error         // every Acquire after failFirst fails with it
-	failFirst []error       // the first Acquires fail with these, in order
-	active    deploy.Status // what Active reports; Name "" is none
-	delay     time.Duration // Acquire waits this long, or until ctx is done
+	err       error             // every Acquire after failFirst fails with it
+	failFirst []error           // the first Acquires fail with these, in order
+	active    deploy.Status     // what Active reports; Name "" is none
+	delay     time.Duration     // Acquire waits this long, or until ctx is done
+	orderWait map[string]string // recipe -> what OrderWait says
 	calls     []string
 	held      atomic.Int32 // Acquires not yet released
 	shared    bool         // what SharedDuring reports: a Group's other member held the card meanwhile
@@ -69,6 +70,14 @@ func (m *fakeManager) Acquire(ctx context.Context, name string, cause deploy.Cau
 	m.held.Add(1)
 	return m.status, sync.OnceFunc(func() { m.held.Add(-1) }), nil
 }
+
+// AcquireInOrder is Acquire with " in order" after the call it records, refused as the Manager would while orderWait has a
+// reason for the recipe.
+func (m *fakeManager) AcquireInOrder(ctx context.Context, name string, cause deploy.Cause) (deploy.Status, func(), error) {
+	return m.Acquire(ctx, name, cause+" in order")
+}
+
+func (m *fakeManager) OrderWait(r cookbook.Recipe, others bool) string { return m.orderWait[r.ID] }
 
 func (m *fakeManager) Active() (deploy.Status, bool) { return m.active, m.active.Name != "" }
 

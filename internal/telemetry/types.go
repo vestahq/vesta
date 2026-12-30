@@ -39,7 +39,7 @@ type Event struct {
 	Deployment string    `json:"deployment"`
 	Recipe     string    `json:"recipe"`
 	Kind       string    `json:"kind"`
-	// Cause is one of "client:<name>", "cli", "start", "switch", "berth", "claim:<rule>", "claim-ended", "oom",
+	// Cause is one of "client:<name>", "cli", "start", "switch", "berth", "claim:<rule>", "claim-ended", "restore", "oom",
 	// "gpu-lost", "gpu-unusable", "prove", "exit:<code>", "timeout".
 	Cause string `json:"cause"`
 	// VRAM is the card bytes held at the moment of the event, 0 if unknown.

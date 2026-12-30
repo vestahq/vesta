@@ -29,6 +29,11 @@ func (m *Manager) start(ctx context.Context, name string, cause Cause, opts Star
 	}
 	key := rec.Short()
 
+	if opts.Order {
+		if err := m.orderRefusal(key, rec); err != nil {
+			return nil, err
+		}
+	}
 	if cur, err := m.admit(ctx, key, rec, opts.Force); cur != nil || err != nil {
 		return cur, err
 	}
@@ -43,11 +48,17 @@ func (m *Manager) start(ctx context.Context, name string, cause Cause, opts Star
 	if err != nil {
 		return nil, err
 	}
+	displaced := ""
+	if opts.Order {
+		if displaced, err = m.clearForOrder(startCtx, cat, rec, plan.keep); err != nil {
+			return nil, err
+		}
+	}
 	if err := m.drainOthers(ctx, startCtx, key, plan.keep); err != nil {
 		return nil, err
 	}
 	spec.NeedMiB = plan.need
-	return m.launchEngine(startCtx, rec, url, spec, cause)
+	return m.launchEngine(startCtx, rec, url, spec, cause, displaced)
 }
 
 // admit answers a start before anything is prepared: ErrHeld while a hold is on, the run already routable for key
@@ -195,11 +206,12 @@ func (m *Manager) drainOthers(ctx, startCtx context.Context, key string, keep ma
 		if keep[o.name] {
 			continue
 		}
-		if err := m.awaitIdle(startCtx, o); err != nil {
-			if err == errCancelledByDown {
-				return fmt.Errorf("start %s %w: %w", key, errCancelledByDown, context.Canceled)
-			}
-			return err
+		idle, err := m.awaitIdle(startCtx, o, m.timing.switchWait)
+		if err != nil {
+			return cancelledStart(key, err)
+		}
+		if !idle {
+			slog.Warn("switch stops a deployment still in use", "deployment", o.name, "waited", m.timing.switchWait)
 		}
 		m.mu.Lock()
 		why, tail, exited := o.exit()
@@ -219,17 +231,28 @@ func (m *Manager) drainOthers(ctx, startCtx context.Context, key string, keep ma
 	return nil
 }
 
+// cancelledStart is the error of a start of key whose wait ended with err: a Down that cancelled it is named, anything
+// else is err.
+func cancelledStart(key string, err error) error {
+	if err == errCancelledByDown {
+		return fmt.Errorf("start %s %w: %w", key, errCancelledByDown, context.Canceled)
+	}
+	return err
+}
+
 // launchEngine registers the run for rec in Starting state, starts its engine and returns the run. startCtx bounds
 // only the wait for the card grant (see executor.Start), so cancelling it once Start returns leaves the engine
-// running.
-func (m *Manager) launchEngine(startCtx context.Context, rec cookbook.Recipe, url string, spec executor.Spec, cause Cause) (*run, error) {
+// running. displaced is the recipe to start again if the run fails (see clearForOrder), "" for none.
+func (m *Manager) launchEngine(startCtx context.Context, rec cookbook.Recipe, url string, spec executor.Spec, cause Cause, displaced string) (*run, error) {
 	key := rec.Short()
 	r := newRun(key, rec.ID, m.alias(rec.ID), url, spec.Log, cause)
 	r.probeAs = spec.Ready
 	r.status.Key = spec.APIKey
 	r.need = spec.NeedMiB
+	r.displaced = displaced
 	m.mu.Lock()
 	m.wanted = key
+	m.tookCardLocked(key)
 	if prev := m.runs[key]; prev != nil {
 		if prev.lease != "" {
 			// Events about the start r replaces may still arrive under the same name.
@@ -251,6 +274,7 @@ func (m *Manager) launchEngine(startCtx context.Context, rec cookbook.Recipe, ur
 			m.markStopped(r)
 			return nil, fmt.Errorf("start %s %w: %w", key, errCancelledByDown, context.Canceled)
 		}
+		r.gaveUp = startCause != nil
 		m.fail(r, CauseStart, err.Error())
 		return nil, fmt.Errorf("start %s: %w", key, err)
 	}

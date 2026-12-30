@@ -7,7 +7,8 @@ The endpoint resolves it per request on this Host: members that cannot take the 
 vision; the prompt and reply budget, estimated high, must fit the context), the Deployment that holds the card answers
 when it is one of the members left (the first of them in list order, when a Group keeps several loaded), and otherwise the first member left in list order loads. A Host runs one
 Deployment, unless a Group ([0021](0021-groups-let-deployments-share-a-card.md)) keeps several loaded together, so a switch costs a load and every Client's prompt cache; no gain in speed or quality on one request pays
-for that, and the list order keeps the answer predictable from the Cookbook alone.
+for that, and the list order keeps the answer predictable from the Cookbook alone. A Pool may opt out of this preference and
+follow its own order, with limits on the switches: [0027](0027-a-pool-may-follow-its-order-over-the-loaded-member.md).
 
 ## Considered options
 

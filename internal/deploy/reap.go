@@ -84,10 +84,7 @@ func (m *Manager) oomRefusal(ctx context.Context, key, recipe string, force bool
 		return nil
 	}
 	if !force {
-		cleared := func() bool {
-			other, known := m.otherHolds()
-			return known && mark.otherKnown && other+oomClearMargin <= mark.other
-		}
+		cleared := func() bool { return m.oomCleared(mark) }
 		// The units host.json lets yield may be what holds the card: stop them, and judge it again.
 		if !cleared() && len(m.host.Yield) > 0 {
 			m.yieldCard(ctx, key)
@@ -97,6 +94,12 @@ func (m *Manager) oomRefusal(ctx context.Context, key, recipe string, force bool
 		}
 	}
 	return m.clearOOM(key)
+}
+
+// oomCleared reports whether the card has room again since the out-of-memory of mark.
+func (m *Manager) oomCleared(mark oomMark) bool {
+	other, known := m.otherHolds()
+	return known && mark.otherKnown && other+oomClearMargin <= mark.other
 }
 
 // clearOOM forgets the OOM mark of key, so the start that follows goes ahead. It returns nil.

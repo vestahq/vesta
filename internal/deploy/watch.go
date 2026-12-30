@@ -169,6 +169,10 @@ func (m *Manager) drain(r *run) {
 	m.mu.Unlock()
 	if ok {
 		m.emit(r, telemetry.KindDrained, cause, detail)
+		if cause == CauseBerth {
+			// No claim took the card: most often the engine ended by itself and the executor said so before reap.
+			m.noteOrderFailure(r)
+		}
 	}
 }
 

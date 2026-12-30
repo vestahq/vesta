@@ -38,8 +38,9 @@ func (m *Manager) StartWith(ctx context.Context, name string, cause Cause, opts 
 	return st, err
 }
 
-// StartOpts are what a start may skip: the room check, and the refusal of an image outside images.allow.
-type StartOpts struct{ Force, AllowImage bool }
+// StartOpts are what a start may skip (the room check, and the refusal of an image outside images.allow), and whether a
+// Pool's order asks for it, with another member to answer if it does not go ahead (AcquireInOrder).
+type StartOpts struct{ Force, AllowImage, Order bool }
 
 // Acquire is Ensure for a request that then uses the Deployment: until release is called, a switch to another
 // Deployment waits instead of stopping this one (see awaitIdle). The hold starts before the wait for Ready, so a
@@ -47,6 +48,14 @@ type StartOpts struct{ Force, AllowImage bool }
 // does nothing; on error it holds nothing.
 func (m *Manager) Acquire(ctx context.Context, name string, cause Cause) (st Status, release func(), err error) {
 	return m.acquire(ctx, name, cause, StartOpts{})
+}
+
+// AcquireInOrder is Acquire for a member of a Pool with the order Strategy that has a later member to fall back to (ADR
+// 0027): the start waits less for the requests on the Deployment it replaces and never cuts one off, is refused while
+// OrderWait gives a reason, and one that fails puts back the Deployment it replaced. Every refusal that leaves the
+// card as it was wraps ErrNoRoom or ErrHeld.
+func (m *Manager) AcquireInOrder(ctx context.Context, name string, cause Cause) (st Status, release func(), err error) {
+	return m.acquire(ctx, name, cause, StartOpts{Order: true})
 }
 
 // acquire is Acquire; opts says what the start skips.
@@ -76,7 +85,7 @@ func (m *Manager) acquire(ctx context.Context, name string, cause Cause, opts St
 // request takes a use of the run and returns it, or returns nil when no switch waits for name's Deployment, or when
 // none of the requests it waits for is left: the switch is then about to stop the run. Grouping
 // these requests saves the switch back and forth a strict arrival order would cost. It cannot starve the switch:
-// awaitIdle ends at switchWait however many requests join.
+// awaitIdle ends at its limit however many requests join.
 func (m *Manager) joinWaited(name string) *run {
 	rec, err := m.cat.Current().Resolve(name, m.host.Cards)
 	if err != nil {
@@ -138,14 +147,15 @@ func (m *Manager) awaitSample(ctx context.Context, t time.Time) {
 // awaitIdle waits, before a switch stops r, until no request uses r (see Acquire), so a switch never cuts off a
 // request r is loading for or serving. The caller holds opMu, so requests that arrive meanwhile, for r's Deployment
 // too, queue behind the switch: two clients on one card take turns instead of preempting each other's half-started
-// engines. A run that is not routable is not waited for. The wait ends early when switchWait passes, which bounds
-// one very long request, or when Down names r (it would stop r anyway). It returns ctx's cause if ctx ends first.
-func (m *Manager) awaitIdle(ctx context.Context, r *run) error {
+// engines. A run that is not routable is not waited for. The wait ends early when limit passes, which bounds
+// one very long request and is the one case that reports idle false, or when Down names r (it would stop r anyway). It
+// returns ctx's cause if ctx ends first.
+func (m *Manager) awaitIdle(ctx context.Context, r *run, limit time.Duration) (idle bool, err error) {
 	m.mu.Lock()
-	idle, busy := r.idle, r.users > 0 && r.routable()
+	unused, busy := r.idle, r.users > 0 && r.routable()
 	if !busy {
 		m.mu.Unlock()
-		return nil
+		return true, nil
 	}
 	hurry := make(chan struct{})
 	m.waitKey, m.hurry = r.name, sync.OnceFunc(func() { close(hurry) })
@@ -155,17 +165,17 @@ func (m *Manager) awaitIdle(ctx context.Context, r *run) error {
 		m.waitKey, m.hurry = "", nil
 		m.mu.Unlock()
 	}()
-	timer := time.NewTimer(m.timing.switchWait)
+	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	select {
-	case <-idle:
+	case <-unused:
 	case <-hurry:
 	case <-timer.C:
-		slog.Warn("switch stops a deployment still in use", "deployment", r.name, "waited", m.timing.switchWait)
+		return false, nil
 	case <-ctx.Done():
-		return context.Cause(ctx)
+		return false, context.Cause(ctx)
 	}
-	return nil
+	return true, nil
 }
 
 // await blocks until r leaves Starting. It returns an error unless r is Ready.
@@ -189,6 +199,7 @@ func (m *Manager) fail(r *run, cause Cause, detail string) bool {
 	m.mu.Unlock()
 	if ok {
 		m.emit(r, telemetry.KindFailed, cause, detail)
+		m.noteOrderFailure(r)
 	}
 	return ok
 }

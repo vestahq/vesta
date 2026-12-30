@@ -21,6 +21,7 @@ const (
 	checkGroup       = "group"
 	checkLoaded      = "loaded"
 	checkReadyOnPeer = "ready_on_peer"
+	checkOrder       = "order"
 )
 
 // The verdicts of a check: the member passes or fails it, it goes first (prefer), the check does not decide here
@@ -160,8 +161,9 @@ func (r *recorder) fit(m fleet.Target, why string, kept, noneFit bool) {
 }
 
 // loaded records which of members hold this Host's card: active is the recipe that answers, loaded every Deployment
-// that holds the card (several in a Group, ADR 0021).
-func (r *recorder) loaded(members []fleet.Target, loaded []deploy.Status, active string) {
+// that holds the card (several in a Group, ADR 0021). In a Pool with the order Strategy (byOrder) holding the card
+// moves no member ahead: it passes.
+func (r *recorder) loaded(members []fleet.Target, loaded []deploy.Status, active string, byOrder bool) {
 	if r == nil {
 		return
 	}
@@ -176,10 +178,22 @@ func (r *recorder) loaded(members []fleet.Target, loaded []deploy.Status, active
 		default:
 			r.check(checkGroup, "Group", m, verdictInfo, false, "not loaded in a Group")
 		}
-		if m.Offer.Recipe.ID == active {
+		if byOrder && held {
+			r.check(checkLoaded, "Loaded", m, verdictPass, false, "holds this Host's card; the Pool's order decides, not this")
+		} else if m.Offer.Recipe.ID == active {
 			r.check(checkLoaded, "Loaded", m, verdictPrefer, false, "holds this Host's card")
 		} else {
 			r.check(checkLoaded, "Loaded", m, verdictInfo, false, "does not hold this Host's card")
 		}
 	}
+}
+
+// mayTakeCard records, for a peer that asks about its member m, whether a Pool's order may switch this Host's card to it
+// now; wait is why it may not. A peer reads the check's presence as this vesta knowing the order Strategy (fetchSay).
+func (r *recorder) mayTakeCard(m fleet.Target, wait string) {
+	if wait != "" {
+		r.check(checkOrder, "Order", m, verdictFail, false, wait)
+		return
+	}
+	r.check(checkOrder, "Order", m, verdictPass, false, "a Pool's order may switch the card to it now")
 }

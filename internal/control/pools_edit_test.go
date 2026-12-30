@@ -116,6 +116,33 @@ func TestPoolsEditSplicesOneEntryCommitsPushesAndReloads(t *testing.T) {
 	}
 }
 
+// The editor sends every Strategy of the Pool back, so a save of anything else keeps the order Strategy; Apply proposed
+// order, which sends members alone, keeps it too, and GET /pools hands it to the editor.
+func TestPoolsEditAndOrderKeepTheOrderStrategy(t *testing.T) {
+	d, f, h := editDeps(t)
+	if code, got := edit(t, h, `{"pool":"auto","base":"`+poolsBase(t, f, "auto")+`","members":["n","m"],"strategies":["order"]}`); code != http.StatusOK {
+		t.Fatalf("%d %v", code, got)
+	}
+	var reply PoolsReply
+	if err := json.Unmarshal(send(t, h, http.MethodGet, "/pools", "").Body.Bytes(), &reply); err != nil {
+		t.Fatal(err)
+	}
+	if got := reply.Cookbook.Pools["auto"].Strategies; len(got) != 1 || got[0] != "order" {
+		t.Fatalf("GET /pools gives the editor strategies %q", got)
+	}
+	for _, p := range reply.Pools {
+		if p.Order != (p.Name == "auto") {
+			t.Errorf("Pool %s: order %v", p.Name, p.Order)
+		}
+	}
+	if rec := send(t, h, http.MethodPost, "/pools/order", `{"pool":"auto","members":["m","n"]}`); rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if p := d.Catalog.Current().Pools["auto"]; !p.InOrder() || p.Members[0].Alias != "m" {
+		t.Fatalf("after the new order: %+v", p)
+	}
+}
+
 func TestPoolsEditIsStaleOnlyWhenThePoolsOwnEntryChanged(t *testing.T) {
 	_, f, h := editDeps(t)
 	base := poolsBase(t, f, "auto")

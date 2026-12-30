@@ -2014,6 +2014,14 @@ try {
     check(diffText.includes('"step?"') && /"min_verdicts":\s*7/.test(diffText) && /"unknown":\s*"drop"/.test(diffText), `the diff writes the settings the Cookbook's way (${diffText.slice(-160)})`);
     check(await clean(p, "auto"), "edit mode: no label touches a node or another label");
 
+    // The order Strategy: off until chosen; the step Strategy stays as it is, and the graph shows the check it adds.
+    check((await p.locator("#pool-auto [data-edit-order='loaded']").getAttribute("aria-pressed")) === "true", "a Pool goes to the loaded member unless told otherwise");
+    await p.locator("#pool-auto [data-edit-order='order']").click();
+    await settled(p, "auto");
+    const orderDiff = (await p.locator("#pool-auto .pe-diff").textContent()) ?? "";
+    check(orderDiff.includes('"order"') && orderDiff.includes('"step?"'), `First in the list adds the order Strategy beside the step one (${orderDiff.slice(-160)})`);
+    check((await p.locator('#pool-auto [data-check="order"]').count()) > 0, "the graph shows what the order does with each member");
+
     // Four members, the save bar and the validation line fit one screen.
     await p.locator("#pool-auto [data-edit-discard]").click();
     check((await p.locator("#pool-auto [data-edit-start]").count()) === 1 && (await p.locator("#pool-auto .pe").count()) === 0, "Discard leaves edit mode");

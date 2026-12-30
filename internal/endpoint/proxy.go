@@ -2,6 +2,7 @@ package endpoint
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -95,8 +96,11 @@ func (s *Server) proxyFor(api, want string, apply applyFunc) http.HandlerFunc {
 			s.forwardPeer(w, r, *p, client, rb.raw, q)
 			return
 		}
-		if client.Harness == "peer" && pool == "" && !s.peerPoolOK(w, r, &q, cands[0], model) {
-			return
+		if client.Harness == "peer" && pool == "" {
+			if !s.peerPoolOK(w, r, &q, cands[0], model) {
+				return
+			}
+			cands[0].inOrder = r.Header.Get(orderHeader) == "1"
 		}
 		h, done := s.acquireMember(w, r, cands, client, rb, pool, label, apply, &q)
 		if done {
@@ -223,21 +227,34 @@ type held struct {
 
 // acquireMember walks cands in order for the one that serves the request. A peer's member takes the request when
 // forwardPool does; a member here is applied to its Dialect and ensured, and a Pool moves on only from a member this
-// Host cannot start. It reports done when it has answered the request itself.
+// Host cannot start, or, with the order Strategy, from one that fails for any reason while others are left. It reports
+// done when it has answered the request itself.
 func (s *Server) acquireMember(w http.ResponseWriter, r *http.Request, cands []candidate, client clients.Client,
 	rb *reqBody, pool, label string, apply applyFunc, q *telemetry.Request) (h held, done bool) {
 	h = held{release: func() {}}
 	tried := false           // a member here was tried: h.err is its start's
 	heldHere := false        // vesta free holds this Host's cards: no other member here can start either
 	var refused *peerRefusal // the first answer a peer gave without serving, for when no member takes the request
+	refusedInOrder := false  // refused is of a member the Pool's order asked for: a later member's says more
+	passed := ""             // why the member the Pool's order asked for first did not start, for the record
 	for _, c := range cands {
+		if passed != "" {
+			c.why = passed
+			if c.reason == poolReady && c.target.Peer == nil && !loadedHere(s.deps.Manager.Loaded(), c.target) {
+				c.reason = poolFirst // the start that failed took its card: it loads again
+			}
+		}
 		if p := c.target.Peer; p != nil {
 			served, refusal := s.forwardPool(w, r, c, *p, client, rb, *q)
 			if served {
 				return h, true
 			}
-			if refused == nil {
-				refused = refusal
+			if refusal != nil && (refused == nil || refusedInOrder) {
+				refused, refusedInOrder = refusal, c.inOrder
+			}
+			if c.inOrder {
+				s.forgetSay(c.target)
+				passed = cmp.Or(passed, memberName(c.target)+" did not start on "+p.Name)
 			}
 			continue
 		}
@@ -250,7 +267,7 @@ func (s *Server) acquireMember(w http.ResponseWriter, r *http.Request, cands []c
 		tried = true
 		q.Recipe, q.Effort = c.target.Offer.Recipe.ID, ""
 		if pool != "" {
-			q.PoolReason = c.reason
+			q.PoolReason, q.PoolWhy = c.reason, c.why
 		}
 		h.edit = dialect.Edit{}
 		if apply != nil {
@@ -263,7 +280,7 @@ func (s *Server) acquireMember(w http.ResponseWriter, r *http.Request, cands []c
 		}
 		id := c.target.Offer.Recipe.ID
 		if h.err = s.contestedRefusal(id); h.err == nil {
-			h.st, h.release, h.err = s.ensure(r.Context(), id, deploy.ClientCause(label))
+			h.st, h.release, h.err = s.ensure(r.Context(), id, deploy.ClientCause(label), c.inOrder)
 			s.noteContested(id, h.err)
 		} else {
 			h.st, h.release = deploy.Status{}, func() {}
@@ -277,6 +294,11 @@ func (s *Server) acquireMember(w http.ResponseWriter, r *http.Request, cands []c
 					return h, true
 				}
 			}
+		}
+		if c.inOrder && h.err != nil && r.Context().Err() == nil {
+			heldHere = heldHere || errors.Is(h.err, deploy.ErrHeld)
+			passed = cmp.Or(passed, oneLine(h.err.Error()))
+			continue
 		}
 		// A Pool moves on only from a member this Host cannot start; waiting would not help either way. Held cards
 		// stop every member here, so only the peers' remain.
@@ -320,8 +342,8 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, q telemetry.Requ
 
 // ensure starts or finds the Deployment for name and holds it until release, so no switch cuts off the request it
 // serves. Shutdown cancels the wait. The upstream request keeps only the request context, so a stream already
-// running still finishes.
-func (s *Server) ensure(ctx context.Context, name string, cause deploy.Cause) (deploy.Status, func(), error) {
+// running still finishes. inOrder starts it as a Pool's order does (AcquireInOrder).
+func (s *Server) ensure(ctx context.Context, name string, cause deploy.Cause, inOrder bool) (deploy.Status, func(), error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan struct{})
@@ -333,6 +355,9 @@ func (s *Server) ensure(ctx context.Context, name string, cause deploy.Cause) (d
 		case <-done:
 		}
 	}()
+	if inOrder {
+		return s.deps.Manager.AcquireInOrder(ctx, name, cause)
+	}
 	return s.deps.Manager.Acquire(ctx, name, cause)
 }
 

@@ -366,9 +366,9 @@ func (c viewCards) Active() (deploy.Status, bool) {
 // scenario's overrides on top. A scenario that names a member the model lacks is a BadRequest.
 func (s *Server) explainState(cat *cookbook.Catalog, req explain.Request, peers []fleet.Peer, reads *peerReads) (explainView, error) {
 	live := s.liveView()
-	ready, cards := live.peerReady, live.peerCards
+	ready, cards, says := live.peerReady, live.peerCards, live.peerSays
 	if req.Fresh {
-		ready, cards = s.peerReadyFresh, s.peerCardsFresh
+		ready, cards, says = s.peerReadyFresh, s.peerCardsFresh, s.peerSaysFresh
 	}
 	base := *live
 	base.peerReady = func(ctx context.Context, ps []fleet.Peer) map[string]map[string]bool {
@@ -390,6 +390,19 @@ func (s *Server) explainState(cat *cookbook.Catalog, req explain.Request, peers 
 		}
 		reads.note(p.Name, "status", true, age)
 		return cards(ctx, p)
+	}
+	base.peerSays = func(ctx context.Context, members []fleet.Target) map[string]memberSay {
+		ages := map[string]time.Duration{}
+		for _, m := range members {
+			if !req.Fresh {
+				ages[memberKey(m)] = s.sayAge(m)
+			}
+		}
+		out := says(ctx, members)
+		for _, m := range members {
+			reads.note(m.Peer.Name, "explain", out[memberKey(m)].known || out[memberKey(m)].older, ages[memberKey(m)])
+		}
+		return out
 	}
 	ev := explainView{cards: s.deps.Manager, view: &base, plans: func(ps []quota.PlanState) []quota.PlanState { return ps }}
 	w := req.WhatIf
@@ -490,6 +503,20 @@ func (s *Server) explainState(cat *cookbook.Catalog, req explain.Request, peers 
 			}
 			return out
 		},
+		order: base.order,
+		peerSays: func(ctx context.Context, members []fleet.Target) map[string]memberSay {
+			out := base.peerSays(ctx, members)
+			for _, m := range members {
+				if set, ok := peerReady[m.Peer.Name]; ok {
+					if holds, ok := set[m.Offer.Recipe.ID]; ok {
+						say := out[memberKey(m)]
+						say.holds = holds
+						out[memberKey(m)] = say
+					}
+				}
+			}
+			return out
+		},
 		peerCards: func(ctx context.Context, p fleet.Peer) cardState {
 			if peerDown[p.Name] {
 				return cardState{Unusable: "this Host is down (what-if)"}
@@ -522,6 +549,18 @@ func (s *Server) psAge(name string) time.Duration {
 	defer s.psMu.Unlock()
 	if e := s.ps[name]; e != nil && !e.until.IsZero() {
 		return max(0, peerPSTTL-time.Until(e.until))
+	}
+	return 0
+}
+
+// sayAge is how long ago what m's peer says of it was read; 0 when it is not remembered.
+func (s *Server) sayAge(m fleet.Target) time.Duration {
+	s.saysMu.Lock()
+	defer s.saysMu.Unlock()
+	if e, ok := s.says[memberKey(m)]; ok {
+		if left := time.Until(e.until); left > 0 {
+			return peerPSTTL - left
+		}
 	}
 	return 0
 }
