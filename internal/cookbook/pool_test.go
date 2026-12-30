@@ -2,6 +2,7 @@ package cookbook
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -133,6 +134,26 @@ func TestPoolOrderStrategyRoundTripsAndIsOffByDefault(t *testing.T) {
 	}
 }
 
+func TestPoolFleetStrategyRoundTripsAndIsOffByDefault(t *testing.T) {
+	const in = `{"auto":{"members":["a","b"],"strategies":["step","fleet"]}}`
+	var pools map[string]Pool
+	if err := json.Unmarshal([]byte(in), &pools); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := pools["auto"].Step(); !on || !pools["auto"].AcrossFleet() || pools["auto"].InOrder() {
+		t.Fatalf("pool = %+v", pools["auto"])
+	}
+	if out, err := json.Marshal(pools); err != nil || string(out) != in {
+		t.Fatalf("marshal = %s, %v; want %s", out, err, in)
+	}
+	if (Pool{Strategies: []string{StrategyOrder}}).AcrossFleet() {
+		t.Fatal("a Pool that does not opt in has the fleet Strategy")
+	}
+	if errs := poolCatalog(t, in[:len(in)-1]+"}").checkPools(map[string]Recipe{"x/a.chat": {ID: "x/a.chat"}}); slices.ContainsFunc(errs, func(e error) bool { return strings.Contains(e.Error(), "strateg") }) {
+		t.Fatalf("check refuses fleet beside step: %v", errs)
+	}
+}
+
 func TestPoolStepSettingsRoundTripAndAreChecked(t *testing.T) {
 	const in = `{"auto":{"members":["a","b"],"strategies":["step?"],"min_verdicts":3,"unknown":"drop"}}`
 	var pools map[string]Pool
@@ -150,9 +171,10 @@ func TestPoolStepSettingsRoundTripAndAreChecked(t *testing.T) {
 		t.Fatal("a plain Pool applies the step Strategy or has no default")
 	}
 	for bad, want := range map[string]string{
-		`{"auto": {"members": ["a"], "strategies": ["route"]}}`: `names strategy "route": only "step", "step?" and "order" exist`,
-		`{"auto": {"members": ["a"], "min_verdicts": -1}}`:      "min_verdicts",
-		`{"auto": {"members": ["a"], "unknown": "maybe"}}`:      `unknown "maybe"`,
+		`{"auto": {"members": ["a"], "strategies": ["route"]}}`:          `names strategy "route": only "step", "step?", "order" and "fleet" exist`,
+		`{"auto": {"members": ["a"], "strategies": ["order", "fleet"]}}`: "keep one",
+		`{"auto": {"members": ["a"], "min_verdicts": -1}}`:               "min_verdicts",
+		`{"auto": {"members": ["a"], "unknown": "maybe"}}`:               `unknown "maybe"`,
 	} {
 		errs := poolCatalog(t, bad).checkPools(map[string]Recipe{"x/a.chat": {ID: "x/a.chat"}})
 		if len(errs) != 1 || !strings.Contains(errs[0].Error(), want) {

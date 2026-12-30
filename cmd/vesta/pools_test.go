@@ -50,10 +50,16 @@ func TestPrintPoolSaysAPoolGoesByItsOrder(t *testing.T) {
 	if got := out.String(); !strings.Contains(got, "order Strategy: the first member that can answer") || strings.Contains(got, "would have avoided") {
 		t.Errorf("a Pool in order:\n%s", got)
 	}
-	rep.Order = false
+	rep.Order, rep.Fleet = false, true
 	out.Reset()
 	printPool(&out, rep)
-	if got := out.String(); strings.Contains(got, "order Strategy") || !strings.Contains(got, "would have avoided: 0") {
+	if got := out.String(); !strings.Contains(got, "fleet Strategy: the first loaded member in the list") || !strings.Contains(got, "would have avoided: 0") {
+		t.Errorf("a Pool across the Fleet:\n%s", got)
+	}
+	rep.Fleet = false
+	out.Reset()
+	printPool(&out, rep)
+	if got := out.String(); strings.Contains(got, "order Strategy") || strings.Contains(got, "fleet Strategy") || !strings.Contains(got, "would have avoided: 0") {
 		t.Errorf("a Pool without it:\n%s", got)
 	}
 }

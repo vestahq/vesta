@@ -158,6 +158,9 @@ func printPool(out io.Writer, rep control.PoolReport) {
 	if rep.Order {
 		printWrapped(out, "  ", "    ", "order Strategy: the first member that can answer does, even when a later one is loaded")
 	}
+	if rep.Fleet {
+		printWrapped(out, "  ", "    ", "fleet Strategy: the first loaded member in the list answers, on whichever Host it is")
+	}
 	printStep(out, rep)
 	total, byClient := 0, make([]string, 0, len(rep.Avoidable))
 	for _, c := range slices.SortedFunc(maps.Keys(rep.Avoidable), func(a, b string) int {

@@ -15,7 +15,7 @@ import { replayBody, replayKey, stripHTML, vsHTML } from "./poolreplay.js";
 import { change, changedMembers, emptyWhatIf, peerNote, resetMember, scenarioHTML, scenarioOf, setSwitch, tokensAt, whatIfBody, whatIfCount, whatIfHTML, whatIfNote, winnerLine } from "./poolscenario.js";
 import {
   addMember, canSave, memberKey, draftOf, editBarHTML, editBody, moveMember, poolOf, problemNodes, removeMember, rolloutDone, rolloutEntry, rolloutHTML,
-  sameDraft, withMinVerdicts, withOrder, withStepMode, withUnknown,
+  sameDraft, withMinVerdicts, withOrderMode, withStepMode, withUnknown,
 } from "./pooledit.js";
 import { examStatusText, examTone, poolReasonText, skipText } from "./reasons.js";
 import { clientLabel, providerName } from "./requests.js";
@@ -239,7 +239,8 @@ export function poolHTML(pool, focus = "", confirm = "", graph = "", replay = ""
     : `<p class="fsub">No request named this Pool in 7 days.</p>`;
   const advice = (pool.advice || []).length ? `<ul class="plain advice">${pool.advice.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : "";
   const reserve = pool.reserve ? `<span class="chip" title="This Pool may spend the quota a Plan keeps for the main session">reserve</span>` : "";
-  const order = pool.order ? `<span class="chip" title="The first member that can answer does, even when a later one is loaded">in list order</span>` : "";
+  const order = pool.order ? `<span class="chip" title="The first member that can answer does, even when a later one is loaded">in list order</span>`
+    : pool.fleet ? `<span class="chip" title="The first loaded member in the list answers, on whichever Host it is">loaded on any Host</span>` : "";
   const id = esc(pool.name);
   const tool = edit.editing ? `<span class="chip pe-chip" data-editing-chip>Editing</span>`
     : edit.can ? `<button type="button" class="btn sm pe-start" data-edit-start data-pool="${id}"${edit.busy ? ` disabled title="Finish editing ${esc(edit.busy)} first"` : ""}>Edit ${id}</button>`
@@ -859,8 +860,8 @@ function editClick(e, ev) {
     slotEl(".pe-slot", ed.pool)?.querySelector("[data-edit-add]")?.focus();
   } else if (b.hasAttribute("data-edit-step")) changeDraft(ed, withStepMode(ed.draft, b.dataset.editStep), `Step Strategy: ${b.textContent}.`);
   else if (b.hasAttribute("data-edit-order")) {
-    const on = b.dataset.editOrder === "order";
-    changeDraft(ed, withOrder(ed.draft, on), on ? "The first member that can answer goes first." : "The loaded member goes first.");
+    const said = { order: "The first member that can answer goes first.", fleet: "The first member loaded on any Host goes first.", loaded: "The member loaded on the Host that gets the request goes first." };
+    changeDraft(ed, withOrderMode(ed.draft, b.dataset.editOrder), said[b.dataset.editOrder]);
   } else if (b.hasAttribute("data-edit-unknown")) changeDraft(ed, withUnknown(ed.draft, b.dataset.editUnknown), `A member with no evidence is ${b.dataset.editUnknown === "drop" ? "dropped" : "kept"}.`);
   else if (b.hasAttribute("data-edit-save")) void save(ed);
   else if (b.hasAttribute("data-edit-discard")) stopEdit(ed.pool, sameDraft(ed.draft, ed.spec) ? "" : `Discarded the changes to ${ed.pool}`);

@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addMember, canSave, checkLine, conflictHTML, diffCounts, diffHTML, diffSummary, draftOf, editBarHTML, editBody, inOrder, moveMember, pickerHTML, poolOf,
-  problemNodes, removeMember, rolloutDone, rolloutEntry, rolloutHTML, sameDraft, stepMode, withMinVerdicts, withOrder, withStepMode, withUnknown,
+  addMember, canSave, checkLine, conflictHTML, diffCounts, diffHTML, diffSummary, draftOf, editBarHTML, editBody, moveMember, orderMode, pickerHTML, poolOf,
+  problemNodes, removeMember, rolloutDone, rolloutEntry, rolloutHTML, sameDraft, stepMode, withMinVerdicts, withOrderMode, withStepMode, withUnknown,
 } from "../assets/pooledit.js";
 
 const spec = { members: ["glimmer", "inkling", { plan: "max", model: "claude-sonnet-5-5", surplus: true }], strategies: [], min_verdicts: 0, unknown: "", reserve: false };
@@ -49,15 +49,19 @@ test("the step Strategy is Off, Shadow or On; Off forgets what only it reads, an
   assert.equal(withUnknown(d, "keep").unknown, "", "keep is the Cookbook's default, written as nothing");
 });
 
-test("which member goes first is the order Strategy; it and the step Strategy leave each other alone, and a save sends both", () => {
+test("which member goes first is the order or the fleet Strategy; it and the step Strategy leave each other alone, and a save sends both", () => {
   let d = draftOf({ ...spec, strategies: ["order"] });
-  assert.equal(inOrder(d), true);
-  assert.equal(inOrder(draftOf(spec)), false);
+  assert.equal(orderMode(d), "order");
+  assert.equal(orderMode(draftOf(spec)), "loaded");
   d = withStepMode(d, "on");
   assert.deepEqual(d.strategies, ["order", "step"], "a change of the step Strategy keeps the order");
   assert.deepEqual(editBody("local-smart", "sha256:aa", moveMember(d, 0, 1)).strategies, ["order", "step"], "and so does moving a member");
-  assert.deepEqual(withOrder(d, true).strategies, ["step", "order"], "it is never written twice");
-  assert.deepEqual(withOrder(d, false).strategies, ["step"]);
+  assert.deepEqual(withOrderMode(d, "order").strategies, ["step", "order"], "it is never written twice");
+  assert.deepEqual(withOrderMode(d, "loaded").strategies, ["step"]);
+  const f = withOrderMode(d, "fleet");
+  assert.deepEqual([orderMode(f), f.strategies], ["fleet", ["step", "fleet"]], "the fleet Strategy takes the place of the order one");
+  assert.deepEqual(editBody("auto", "sha256:aa", withStepMode(f, "off")).strategies, ["fleet"], "and a save sends it");
+  assert.match(editBarHTML(editing({ draft: f })), /data-edit-order="fleet" aria-pressed="true">First loaded in the Fleet/);
   assert.match(editBarHTML(editing({ draft: d })), /data-edit-order="order" aria-pressed="true">First in the list/);
   assert.match(editBarHTML(editing()), /data-edit-order="loaded" aria-pressed="true">The loaded one/);
 });

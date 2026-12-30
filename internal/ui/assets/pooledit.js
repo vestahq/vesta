@@ -8,9 +8,9 @@ import { compact, esc, num } from "./format.js";
 // STEP_MODES are the settings of the step Strategy as [mode, label, the Strategy it writes]; Off writes none.
 export const STEP_MODES = [["off", "Off", ""], ["shadow", "Shadow", "step?"], ["on", "On", "step"]];
 
-// ORDER_MODES say which member goes first, as [mode, label]: the one a Host has loaded, or the first in the list (the
-// order Strategy).
-export const ORDER_MODES = [["loaded", "The loaded one"], ["order", "First in the list"]];
+// ORDER_MODES say which member goes first, as [mode, label]: the one loaded on the Host that got the request, the first in the
+// list of those loaded on any Host (the fleet Strategy), or the first in the list, loaded or not (the order Strategy).
+export const ORDER_MODES = [["loaded", "The loaded one"], ["fleet", "First loaded in the Fleet"], ["order", "First in the list"]];
 
 // memberKey names a member as the Pool's list does: an Alias, or plan:model.
 export function memberKey(m) {
@@ -53,15 +53,15 @@ export function withStepMode(draft, mode) {
   return mode === "off" ? { ...draft, strategies, min_verdicts: 0, unknown: "" } : { ...draft, strategies };
 }
 
-// inOrder reports whether a draft has the order Strategy: the first member that can answer does, even over a loaded one.
-export function inOrder(draft) {
-  return draft.strategies.includes("order");
+// orderMode is which of ORDER_MODES a draft says.
+export function orderMode(draft) {
+  return ["order", "fleet"].find((s) => draft.strategies.includes(s)) ?? "loaded";
 }
 
-// withOrder is draft with the order Strategy on or off; other Strategies stay.
-export function withOrder(draft, on) {
-  const rest = draft.strategies.filter((s) => s !== "order");
-  return { ...draft, strategies: on ? [...rest, "order"] : rest };
+// withOrderMode is draft with that mode's Strategy, or neither for "loaded"; other Strategies stay.
+export function withOrderMode(draft, mode) {
+  const rest = draft.strategies.filter((s) => s !== "order" && s !== "fleet");
+  return { ...draft, strategies: mode === "loaded" ? rest : [...rest, mode] };
 }
 
 // withMinVerdicts and withUnknown set the step Strategy's other two settings; 0 and "" are the Cookbook's defaults, which it writes as nothing.
@@ -270,7 +270,7 @@ export function rolloutHTML(r) {
     `<ul class="ro-list">${items}</ul>${wait}</div>`;
 }
 
-// editBarHTML is the Pool's edit bar: Add a member, which member goes first (the order Strategy), the step Strategy, the validation line, Save and Discard, then the diff and the
+// editBarHTML is the Pool's edit bar: Add a member, which member goes first (the order and fleet Strategies), the step Strategy, the validation line, Save and Discard, then the diff and the
 // conflict. e is the editing state, sentence the winner sentence and presets the request row, which the sheet of a phone repeats
 // (the sheet is fixed to the bottom of the screen: collapsed it has the controls that decide, open every one).
 export function editBarHTML(e, { sentence = "", presets = "" } = {}) {
@@ -281,7 +281,7 @@ export function editBarHTML(e, { sentence = "", presets = "" } = {}) {
   const seg = (label, key, pairs, current) =>
     `<div class="pe-set"><span class="pe-l" id="pe-${key}-${name}">${label}</span><div class="seg" role="group" aria-labelledby="pe-${key}-${name}">` +
     pairs.map(([v, text]) => `<button type="button" data-edit-${key}="${v}" aria-pressed="${v === current}">${text}</button>`).join("") + `</div></div>`;
-  const order = seg("Goes first", "order", ORDER_MODES, inOrder(e.draft) ? "order" : "loaded");
+  const order = seg("Goes first", "order", ORDER_MODES, orderMode(e.draft));
   const step = seg("Step Strategy", "step", STEP_MODES.map((m) => [m[0], m[1]]), mode);
   const more = mode === "off" ? "" :
     seg("No evidence", "unknown", [["keep", "Keep"], ["drop", "Drop"]], e.draft.unknown === "drop" ? "drop" : "keep") +

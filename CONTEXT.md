@@ -243,8 +243,10 @@ A test that keeps only the members fit to answer, or a preference among them. Ro
 classifies each request by its shape (tools offered, context size) into a Class that is an Audition group, and drops the
 members a saved Audition says are unfit for it (a passing Exam makes a member fit for every class); with `step?` it only
 records what it would drop. The endpoint applies it to each request and `/v1/vesta/choose` to a step's shape. The *order*
-Strategy, the one preference, drops nobody: the first member in the list that can answer does, even when a later one
-holds the card, which the endpoint would otherwise prefer (ADR 0027). Not built:
+Strategy, a preference, drops nobody: the first member in the list that can answer does, even when a later one
+holds the card, which the endpoint would otherwise prefer (ADR 0027). The *fleet* Strategy, the other preference, makes a loaded
+member count the same on any Host: the first loaded one in the list answers, where the endpoint would otherwise prefer
+the one loaded on the Host that got the request (ADR 0028). Not built:
 a decision model's classification, and the Local test below. A Pool may have several; the member that answers is
 chosen among those all of them keep.
 _Avoid_: criterion, selector, filter, rule

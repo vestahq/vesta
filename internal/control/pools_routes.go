@@ -77,6 +77,8 @@ type PoolReport struct {
 	// Order: the Pool applies the order Strategy, so its first member that can answer does, loaded or not (ADR 0027). Then
 	// Avoidable is empty and no advice asks for a faster member first: the owner's order is the point.
 	Order bool `json:"order,omitempty"`
+	// Fleet: the Pool applies the fleet Strategy, so the first loaded member in its list answers, on whichever Host (ADR 0028).
+	Fleet bool `json:"fleet,omitempty"`
 	// Roles are the Roles of the Harnesses that point at this Pool, each with the member the Strategies keep for it now
 	// and the ones they drop on the way.
 	Roles []roles.Choice `json:"roles"`
@@ -389,7 +391,7 @@ func poolReport(d Deps, cat *cookbook.Catalog, name string, speeds map[string]te
 		return PoolReport{}, err
 	}
 	pool := cat.Pools[name]
-	rep := PoolReport{Name: name, Members: []PoolMember{}, Advice: []string{}, Reserve: pool.Reserve, Order: pool.InOrder(), Roles: []roles.Choice{}, Kept: []RoleShare{}}
+	rep := PoolReport{Name: name, Members: []PoolMember{}, Advice: []string{}, Reserve: pool.Reserve, Order: pool.InOrder(), Fleet: pool.AcrossFleet(), Roles: []roles.Choice{}, Kept: []RoleShare{}}
 	for _, c := range choices {
 		if c.Pool == name {
 			rep.Roles = append(rep.Roles, c)

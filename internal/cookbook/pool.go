@@ -18,7 +18,8 @@ type Pool struct {
 	Reserve bool         `json:"reserve,omitempty"`
 	// Strategies are the Strategies the endpoint applies to each request beyond the built-in ones: "step" keeps the
 	// members fit for what the step asks; "step?" classifies and records what it would drop, and drops nothing; "order"
-	// drops nothing and makes the list order decide, ahead of the member that already holds a card (ADR 0027).
+	// drops nothing and makes the list order decide, ahead of the member that already holds a card (ADR 0027); "fleet"
+	// drops nothing and makes a loaded member count the same on any Host, so the first loaded one in the list answers (ADR 0028).
 	Strategies []string `json:"strategies,omitempty"`
 	// MinVerdicts is the fewest judged pairs an Audition group needs to count as evidence for a class (0: the default,
 	// DefaultMinVerdicts).
@@ -33,6 +34,7 @@ const (
 	StrategyStep       = "step"
 	StrategyStepShadow = "step?"
 	StrategyOrder      = "order"
+	StrategyFleet      = "fleet"
 	UnknownKeep        = "keep"
 	UnknownDrop        = "drop"
 	// DefaultMinVerdicts is Pool.MinVerdicts when it is 0.
@@ -55,6 +57,10 @@ func (p Pool) Step() (on, shadow bool) {
 // InOrder reports whether the Pool applies the order Strategy: the first member in the list that can answer does, even
 // when a later one holds the card.
 func (p Pool) InOrder() bool { return slices.Contains(p.Strategies, StrategyOrder) }
+
+// AcrossFleet reports whether the Pool applies the fleet Strategy: a member loaded on a peer goes ahead of one loaded on
+// the Host that got the request when the list has it first.
+func (p Pool) AcrossFleet() bool { return slices.Contains(p.Strategies, StrategyFleet) }
 
 // MinVerdictsOrDefault is the fewest judged pairs a group needs as evidence.
 func (p Pool) MinVerdictsOrDefault() int {
@@ -189,9 +195,12 @@ func (c *Catalog) checkPools(byID map[string]Recipe) []error {
 		}
 		pool := c.Pools[name]
 		for _, st := range pool.Strategies {
-			if st != StrategyStep && st != StrategyStepShadow && st != StrategyOrder {
-				bad("names strategy %q: only %q, %q and %q exist", st, StrategyStep, StrategyStepShadow, StrategyOrder)
+			if st != StrategyStep && st != StrategyStepShadow && st != StrategyOrder && st != StrategyFleet {
+				bad("names strategy %q: only %q, %q, %q and %q exist", st, StrategyStep, StrategyStepShadow, StrategyOrder, StrategyFleet)
 			}
+		}
+		if pool.InOrder() && pool.AcrossFleet() {
+			bad("names %q and %q: the first already goes by the list across the Fleet, loaded or not; keep one", StrategyOrder, StrategyFleet)
 		}
 		if pool.MinVerdicts < 0 {
 			bad("has min_verdicts %d: it must not be negative", pool.MinVerdicts)
