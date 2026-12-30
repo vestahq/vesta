@@ -440,6 +440,29 @@ func cardBlocked(st *telemetry.Store, h config.Host, cat *cookbook.Catalog, v Ve
 		v.mem.Name(), units.Bytes(other), v.Recipe.Short(), units.Bytes(need))
 }
 
+// Unsteady is why the card v found room on has none on a steady reading, or "". Card judges by the least other processes
+// held in otherWindow, which forgives a Deployment's lease that trails the card's usage while it loads; while it frees
+// memory the lease trails the other way, and for a few seconds the others read as holding less than they do. This one
+// goes by the median of the window, for a start that would stop a Deployment that works.
+func Unsteady(h config.Host, cat *cookbook.Catalog, st *telemetry.Store, v Verdict) string {
+	card, ok := cat.Cards[v.Recipe.Card]
+	need, measured := v.estimate()
+	if !ok || card.CPU() || st == nil || need == 0 || v.CardUnread {
+		return ""
+	}
+	oldest := now().Add(-sampleWindow)
+	x, ok, err := st.LatestSample(h.Name, oldest)
+	if err != nil || !ok {
+		return ""
+	}
+	other, err := st.MedianOther(h.Name, x.At.Add(-otherWindow), oldest, steadySamples)
+	if err != nil || fitsIn(need, x.VRAMTotal-min(other, x.VRAMTotal), measured) {
+		return ""
+	}
+	return fmt.Sprintf("the %s has room for it only on some of the last readings: other processes held %s in most, and it needs %s free",
+		v.mem.Name(), units.Bytes(other), units.Bytes(need))
+}
+
 // estimate is the card memory the recipe needs at its best estimate: the measured peak when the recipe ran on this
 // Host, else the weights' size and the KV cache for the launch's context x 1.10 (the engine's buffers, which grow with
 // both) when they are on this Host; 0 when neither exists.

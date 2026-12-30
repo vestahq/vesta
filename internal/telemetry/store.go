@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -358,13 +359,48 @@ func (s *Store) LatestSample(host string, since time.Time) (Sample, bool, error)
 	return x, true, nil
 }
 
+// otherVRAM is what other processes hold in a row of samples. On a shared card (ADR 0021) that is the usage less every
+// holder's, not just the sample's Deployment's.
+const otherVRAM = `MAX(vram_used - deployment_vram - COALESCE((SELECT SUM(h.vram) FROM holdings h
+			WHERE h.host = samples.host AND h.at = samples.at AND h.deployment <> samples.deployment), 0), 0)`
+
+// MedianOther returns the median of the VRAM other processes held on host's card in the 1 s samples taken at or after
+// since, or in the latest least samples when there are fewer, none older than oldest. Of an even count it is the higher
+// of the middle two. It is 0 when there is no such sample.
+func (s *Store) MedianOther(host string, since, oldest time.Time, least int) (uint64, error) {
+	fail := func(err error) (uint64, error) { return 0, fmt.Errorf("telemetry: median other: %w", err) }
+	rows, err := s.read.Query(`SELECT at, `+otherVRAM+` FROM samples WHERE resolution = '1s' AND host = ? AND at >= ?
+		ORDER BY at DESC, id DESC`, host, oldest.UnixMilli())
+	if err != nil {
+		return fail(err)
+	}
+	defer rows.Close()
+	var others []int64
+	for rows.Next() {
+		var at, other int64
+		if err := rows.Scan(&at, &other); err != nil {
+			return fail(err)
+		}
+		if at < since.UnixMilli() && len(others) >= least {
+			break
+		}
+		others = append(others, other)
+	}
+	if err := rows.Err(); err != nil {
+		return fail(err)
+	}
+	if len(others) == 0 {
+		return 0, nil
+	}
+	slices.Sort(others)
+	return uint64(others[len(others)/2]), nil
+}
+
 // LeastOther returns the least VRAM other processes held on host's card in the 1 s samples taken at or after since:
 // each sample's usage less its deployment's (and the other holders' of a shared card), 0 when they hold it all. It is 0 when there is no such sample.
 func (s *Store) LeastOther(host string, since time.Time) (uint64, error) {
 	var other int64
-	// On a shared card (ADR 0021) the others' memory is the usage less every holder's, not just the sample's Deployment's.
-	err := s.read.QueryRow(`SELECT COALESCE(MIN(MAX(vram_used - deployment_vram - COALESCE((SELECT SUM(h.vram) FROM holdings h
-			WHERE h.host = samples.host AND h.at = samples.at AND h.deployment <> samples.deployment), 0), 0)), 0)
+	err := s.read.QueryRow(`SELECT COALESCE(MIN(`+otherVRAM+`), 0)
 		FROM samples WHERE resolution = '1s' AND host = ? AND at >= ?`, host, since.UnixMilli()).Scan(&other)
 	if err != nil {
 		return 0, fmt.Errorf("telemetry: least other: %w", err)

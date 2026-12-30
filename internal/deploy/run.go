@@ -33,7 +33,7 @@ type run struct {
 	stopping  bool
 	stopCause Cause
 	displaced string        // the recipe a start by a Pool's order took the card from, started again if this run fails; "" for any other start
-	gaveUp    bool          // its start ended because whoever asked left, so its failure says nothing of the engine
+	gaveUp    bool          // its start ended waiting for the card after whoever asked left, so its failure says nothing of the engine
 	need      uint64        // card memory in MiB the engine was started to hold (Spec.NeedMiB); 0: the whole card, which no other engine shares
 	lastUsed  time.Time     // when the last request using r ended, or r became Ready; what picks the longest idle member of a Group to stop
 	users     int           // requests using r (see Manager.Acquire)

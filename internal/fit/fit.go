@@ -42,6 +42,9 @@ const ( // fitPercent is how much of the room an estimated VRAM use may take and
 	// a Deployment's own VRAM (its lease) trails the card's usage by a sample or two while it loads or frees, which
 	// would read as other processes for that long.
 	otherWindow = 10 * time.Second
+	// steadySamples is the fewest samples Unsteady reads, however old within sampleWindow: a sample or two can both
+	// be from while memory is being freed.
+	steadySamples = 3
 )
 
 // now is Fit's clock; tests pin it.

@@ -15,8 +15,9 @@ import (
 // A Pool with the order Strategy (ADR 0027) asks for its first member even when a later one holds the card, so without
 // a limit two Clients, or an engine that never gets Ready, would switch the card at every request. The limits live here,
 // on the Host whose card it is, since several Hosts of the Fleet may ask. For a start by order of one Deployment:
-//   - while another Deployment holds the card, it goes ahead only timing.orderEvery (10 min) after its own last start,
-//     whoever asked for that one;
+//   - unless it is loaded, it goes ahead only timing.orderEvery (10 min) after its own last start, whoever asked for that
+//     one, and whether another Deployment holds the card or none does;
+//   - the card must have room for it on a steady reading (fit.Unsteady), not only on the best sample of the last seconds;
 //   - after a failed start, a crash, or a card the executor took back with no claim, it waits orderEvery, doubled at each failure in a row up to orderFailMax (2 h);
 //   - it waits orderDrain (1 min, or switch_wait when shorter) for the requests on the Deployment it replaces. When they
 //     do not end it stops nothing, and waits orderEvery before it tries again;
@@ -41,8 +42,8 @@ func (e orderError) Unwrap() error { return ErrNoRoom }
 
 // OrderWait says why a Pool's order may not start r on this Host now, "" when it may: vesta free or a Keep holds the
 // card, a claim has it, r's engine ran out of GPU memory and the card has no more room since, or one of the limits above.
-// others is whether another Deployment holds the card. It does not judge r's Fit, and starts nothing.
-func (m *Manager) OrderWait(r cookbook.Recipe, others bool) string {
+// It is for an r that is not loaded; a card r's Fit already refuses is the Fit's to say. It starts nothing.
+func (m *Manager) OrderWait(r cookbook.Recipe) string {
 	key := r.Short()
 	now := m.now()
 	m.mu.Lock()
@@ -65,25 +66,30 @@ func (m *Manager) OrderWait(r cookbook.Recipe, others bool) string {
 	switch next := mark.took.Add(m.timing.orderEvery); {
 	case now.Before(mark.until):
 		return mark.why + again(mark.until)
-	case others && !mark.took.IsZero() && now.Before(next):
-		return "it took the card at " + mark.took.Local().Format("15:04") + " and another model has it since" + again(next)
+	case !mark.took.IsZero() && now.Before(next):
+		return "it last took the card at " + mark.took.Local().Format("15:04") + again(next)
 	case ranOut && !m.oomCleared(oom):
 		return oomRefusedError{key: key, mark: oom}.reason()
 	}
-	return ""
+	cat := m.cat.Current()
+	v, err := m.fit(m.host, cat, m.st, r)
+	if err != nil || v.Card != "" {
+		return ""
+	}
+	return m.unsteady(m.host, cat, m.st, v)
 }
 
 // orderRefusal refuses the start by order of key while OrderWait gives a reason. The Deployment that is already
 // loaded, or loading, is never refused. Callers hold opMu.
 func (m *Manager) orderRefusal(key string, rec cookbook.Recipe) error {
 	m.mu.Lock()
-	cur, others := m.runs[key], len(m.liveRunsLocked("")) > 0
+	cur := m.runs[key]
 	loaded := cur != nil && cur.routable()
 	m.mu.Unlock()
 	if loaded {
 		return nil
 	}
-	if why := m.OrderWait(rec, others); why != "" {
+	if why := m.OrderWait(rec); why != "" {
 		return orderError{key: key, why: why}
 	}
 	return nil
@@ -138,6 +144,11 @@ func (m *Manager) clearForOrder(ctx context.Context, cat *cookbook.Catalog, rec 
 	if v.Card != "" {
 		return "", NewCardContested(key, v.Card)
 	}
+	if err == nil {
+		if why := m.unsteady(m.host, cat, m.st, v); why != "" {
+			return "", orderError{key: key, why: why}
+		}
+	}
 	return displaced, nil
 }
 
@@ -149,8 +160,8 @@ func (m *Manager) tookCardLocked(key string) {
 }
 
 // noteOrderFailure makes the next start by order of r's Deployment wait, longer when it failed not long ago too, and
-// starts again the Deployment r replaced, if a Pool's order started r. A start whose Client left is no failure of
-// the engine: tookCardLocked already limits the next.
+// starts again the Deployment r replaced, if a Pool's order started r. A start that ended waiting for the card
+// after its Client left is no failure of the engine: tookCardLocked already limits the next.
 func (m *Manager) noteOrderFailure(r *run) {
 	m.mu.Lock()
 	if !r.gaveUp {

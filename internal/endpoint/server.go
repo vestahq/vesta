@@ -32,9 +32,8 @@ type Manager interface {
 	Acquire(ctx context.Context, name string, cause deploy.Cause) (st deploy.Status, release func(), err error)
 	// AcquireInOrder is Acquire for a member a Pool's order asks for ahead of others that can answer (ADR 0027).
 	AcquireInOrder(ctx context.Context, name string, cause deploy.Cause) (st deploy.Status, release func(), err error)
-	// OrderWait says why AcquireInOrder would not start r now, "" when it would; others is whether another Deployment
-	// holds the card.
-	OrderWait(r cookbook.Recipe, others bool) string
+	// OrderWait says why AcquireInOrder would not start r now, "" when it would, for an r that is not loaded.
+	OrderWait(r cookbook.Recipe) string
 	// Active returns the Deployment that holds the card, Ready or loading; ok is false when none does.
 	Active() (st deploy.Status, ok bool)
 	// Loaded returns every Deployment that holds the card, Ready or loading: several when a Group shares it.

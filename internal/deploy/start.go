@@ -18,9 +18,9 @@ import (
 
 // start resolves name, renders it, checks this Host's room for it unless force, stops the other live Deployments,
 // and starts this one's engine. It returns the run in Starting state. Nothing is stopped until the render, the room
-// check and the log dir succeed, so a failed switch leaves the running Deployment alone. ctx bounds the stops and the
-// card wait inside Executor.Start, so a cancelled ctx (shutdown, or a client that went away) ends the start
-// instead of blocking opMu. Callers hold opMu.
+// check and the log dir succeed, so a failed switch leaves the running Deployment alone. ctx bounds the start until it
+// stops something, so a client that goes away changes nothing; from then on the start goes through without it (see
+// startOp.commit). Callers hold opMu.
 func (m *Manager) start(ctx context.Context, name string, cause Cause, opts StartOpts) (*run, error) {
 	cat := m.cat.Current()
 	rec, err := cat.Resolve(name, m.host.Cards)
@@ -37,8 +37,8 @@ func (m *Manager) start(ctx context.Context, name string, cause Cause, opts Star
 	if cur, err := m.admit(ctx, key, rec, opts.Force); cur != nil || err != nil {
 		return cur, err
 	}
-	startCtx, endStart := m.beginStart(ctx, key)
-	defer endStart()
+	ps := m.beginStart(ctx, key)
+	defer ps.end()
 
 	spec, url, v, err := m.preflight(ctx, cat, rec, opts)
 	if err != nil {
@@ -50,15 +50,15 @@ func (m *Manager) start(ctx context.Context, name string, cause Cause, opts Star
 	}
 	displaced := ""
 	if opts.Order {
-		if displaced, err = m.clearForOrder(startCtx, cat, rec, plan.keep); err != nil {
+		if displaced, err = m.clearForOrder(ps.ctx, cat, rec, plan.keep); err != nil {
 			return nil, err
 		}
 	}
-	if err := m.drainOthers(ctx, startCtx, key, plan.keep); err != nil {
+	if err := m.drainOthers(ps, plan.keep); err != nil {
 		return nil, err
 	}
 	spec.NeedMiB = plan.need
-	return m.launchEngine(startCtx, rec, url, spec, cause, displaced)
+	return m.launchEngine(ps.ctx, rec, url, spec, cause, displaced)
 }
 
 // admit answers a start before anything is prepared: ErrHeld while a hold is on, the run already routable for key
@@ -98,27 +98,74 @@ func (m *Manager) admit(ctx context.Context, key string, rec cookbook.Recipe, fo
 	return nil, nil
 }
 
-// beginStart registers the cancel of a start of key and returns its context and the function that ends the start:
-// it cancels the context and clears the registration. Down and Free cancel this start through cancelStart while it
-// is pending. The cancel is registered before the stops of drainOthers, which can wait on an engine stop. A Down or
-// Free waiting for opMu cancels the start at once.
-func (m *Manager) beginStart(ctx context.Context, key string) (context.Context, func()) {
+// startOp is a start of key between beginStart and end.
+type startOp struct {
+	m   *Manager
+	key string
+	// ctx ends with the client's context until commit, and by a Down or Free of key at any time.
+	ctx       context.Context
+	cancel    context.CancelCauseFunc
+	client    context.Context
+	unfollow  func() bool // stops ctx from ending with client; false when client ended first
+	committed bool
+	undo      []func() bool
+}
+
+// beginStart registers the cancel of a start of key that ctx's client asked for. Down and Free cancel it through
+// cancelStart while it is pending. The cancel is registered before the stops of drainOthers, which can wait on an
+// engine stop. A Down or Free waiting for opMu cancels the start at once. The caller ends it with end.
+func (m *Manager) beginStart(ctx context.Context, key string) *startOp {
 	m.mu.Lock()
-	startCtx, cancel := context.WithCancelCause(ctx)
+	defer m.mu.Unlock()
+	startCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	ps := &startOp{m: m, key: key, ctx: startCtx, cancel: cancel, client: ctx}
+	ps.unfollow = context.AfterFunc(ctx, func() { cancel(context.Cause(ctx)) })
 	m.cancelStart = cancel
 	m.startKey = key
 	if m.halting[""] > 0 || m.halting[key] > 0 {
 		// A Down or Free already cancelled the start that was pending and waits for opMu: this one is cancelled too.
 		cancel(errCancelledByDown)
 	}
-	m.mu.Unlock()
-	return startCtx, func() {
-		cancel(nil)
-		m.mu.Lock()
-		m.cancelStart = nil
-		m.startKey = ""
-		m.mu.Unlock()
+	return ps
+}
+
+// commit is called before the start stops the first Deployment. It returns why the start must not go on when the client
+// already left: nothing was stopped. Otherwise the start goes through even if the client leaves, or the card would be left
+// empty: a client that gives up sooner than an engine loads asks again, and finds this one loading. Without the
+// client, the wait for the card is bounded by timing.grantWait, since it holds opMu; the end of serve ends it too.
+func (p *startOp) commit() error {
+	if p.committed {
+		return nil
 	}
+	if !p.unfollow() {
+		<-p.ctx.Done()
+		return context.Cause(p.ctx)
+	}
+	p.committed = true
+	base := p.m.holdBase()
+	p.undo = append(p.undo,
+		context.AfterFunc(base, func() { p.cancel(context.Cause(base)) }),
+		context.AfterFunc(p.client, func() {
+			select {
+			case <-p.ctx.Done():
+			case <-time.After(p.m.timing.grantWait):
+				p.cancel(context.Cause(p.client))
+			}
+		}))
+	return nil
+}
+
+// end cancels the start's context and clears its registration.
+func (p *startOp) end() {
+	p.unfollow()
+	for _, undo := range p.undo {
+		undo()
+	}
+	p.cancel(nil)
+	p.m.mu.Lock()
+	defer p.m.mu.Unlock()
+	p.m.cancelStart = nil
+	p.m.startKey = ""
 }
 
 // preflight settles what could hold the card unseen, then checks that rec is installed, renders it and checks this
@@ -194,11 +241,12 @@ func (m *Manager) preflight(ctx context.Context, cat *cookbook.Catalog, rec cook
 	return spec, url, v, nil
 }
 
-// drainOthers stops every other live Deployment, except those in keep (the members of key's Group that stay loaded, see
-// planShare), so key's engine gets the card: each waits for its requests to end
-// (awaitIdle on startCtx), and one whose engine exited meanwhile is failed instead of stopped. stop runs on ctx; a
-// Down that cancelled startCtx ends the start with errCancelledByDown.
-func (m *Manager) drainOthers(ctx, startCtx context.Context, key string, keep map[string]bool) error {
+// drainOthers stops every other live Deployment, except those in keep (the members of the Group of ps's Deployment that
+// stay loaded, see planShare), so its engine gets the card: each waits for its requests to end (awaitIdle on ps.ctx),
+// and one whose engine exited meanwhile is failed instead of stopped. The first stop commits ps, and a stop ends with
+// serve, not with the client; a Down that cancelled ps ends the start with errCancelledByDown.
+func (m *Manager) drainOthers(ps *startOp, keep map[string]bool) error {
+	key := ps.key
 	m.mu.Lock()
 	others := m.liveRunsLocked("")
 	m.mu.Unlock()
@@ -206,7 +254,7 @@ func (m *Manager) drainOthers(ctx, startCtx context.Context, key string, keep ma
 		if keep[o.name] {
 			continue
 		}
-		idle, err := m.awaitIdle(startCtx, o, m.timing.switchWait)
+		idle, err := m.awaitIdle(ps.ctx, o, m.timing.switchWait)
 		if err != nil {
 			return cancelledStart(key, err)
 		}
@@ -221,11 +269,14 @@ func (m *Manager) drainOthers(ctx, startCtx context.Context, key string, keep ma
 			m.fail(o, why, tail)
 			continue
 		}
-		if err := m.stop(ctx, o, CauseSwitch); err != nil {
+		if err := ps.commit(); err != nil {
+			return cancelledStart(key, err)
+		}
+		if err := m.stop(m.holdBase(), o, CauseSwitch); err != nil {
 			return err
 		}
 	}
-	if context.Cause(startCtx) == errCancelledByDown {
+	if context.Cause(ps.ctx) == errCancelledByDown {
 		return fmt.Errorf("start %s %w: %w", key, errCancelledByDown, context.Canceled)
 	}
 	return nil

@@ -79,6 +79,8 @@ type timing struct {
 	backoffMin, backoffMax time.Duration
 	// switchWait bounds how long a switch waits for the requests using the Deployment it stops (see awaitIdle).
 	switchWait time.Duration
+	// grantWait bounds how long a switch whose client left waits for the card (see startOp.commit).
+	grantWait time.Duration
 	// orderEvery, orderFailMax and orderDrain bound the switches a Pool's order asks for (see order.go).
 	orderEvery, orderFailMax, orderDrain time.Duration
 	// sampleWait bounds how long a start waits for a telemetry sample taken after it stopped an orphan (awaitSample).
@@ -98,6 +100,7 @@ func timingOf(h config.Host) timing {
 		backoffMin:   time.Second,
 		backoffMax:   30 * time.Second,
 		switchWait:   h.SwitchWait(),
+		grantWait:    time.Minute,
 		orderEvery:   10 * time.Minute,
 		orderFailMax: 2 * time.Hour,
 		orderDrain:   min(time.Minute, h.SwitchWait()),
@@ -148,9 +151,11 @@ type Manager struct {
 	st     *telemetry.Store
 	render func(config.Host, *cookbook.Catalog, cookbook.Recipe) (executor.Spec, string, error)
 	// fit is the Host's Fit of a recipe (fit.Of on this machine): whether it is installed and has room.
-	fit    func(config.Host, *cookbook.Catalog, *telemetry.Store, cookbook.Recipe) (fit.Verdict, error)
-	logDir string
-	timing timing
+	fit func(config.Host, *cookbook.Catalog, *telemetry.Store, cookbook.Recipe) (fit.Verdict, error)
+	// unsteady is fit.Unsteady: why a card with room on fit's reading has none on a steady one, for a start by order.
+	unsteady func(config.Host, *cookbook.Catalog, *telemetry.Store, fit.Verdict) string
+	logDir   string
+	timing   timing
 
 	// opMu serializes Ensure, Down, Free, and Release. mu guards every field below it and every run in
 	// runs, whose methods require it. Readiness polling holds neither lock.
@@ -217,14 +222,15 @@ func New(h config.Host, cat *cookbook.Live, ex executor.Executor, st *telemetry.
 		fit: func(h config.Host, c *cookbook.Catalog, st *telemetry.Store, r cookbook.Recipe) (fit.Verdict, error) {
 			return fit.Of(h, fit.Real, c, st, r)
 		},
-		logDir: filepath.Join(config.StateDir(), "logs"),
-		timing: timingOf(h),
-		runs:   map[string]*run{},
-		stale:  map[string]bool{},
-		oom:    map[string]oomMark{},
-		order:  map[string]orderMark{},
-		kept:   keepState{by: map[string]Keep{}},
-		now:    time.Now,
+		unsteady: fit.Unsteady,
+		logDir:   filepath.Join(config.StateDir(), "logs"),
+		timing:   timingOf(h),
+		runs:     map[string]*run{},
+		stale:    map[string]bool{},
+		oom:      map[string]oomMark{},
+		order:    map[string]orderMark{},
+		kept:     keepState{by: map[string]Keep{}},
+		now:      time.Now,
 	}
 	m.yielder = yield.For(runtime.GOOS)
 	m.otherHolds = func() (uint64, bool) { return fit.OtherHolds(m.st, m.host) }

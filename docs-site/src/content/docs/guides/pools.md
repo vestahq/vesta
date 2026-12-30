@@ -90,17 +90,21 @@ Host, the request gets the 409 any Pool gives.
 
 **What a switch does, and how often:**
 
-- Fit judges the room there is once the loaded model is gone, not what is free now. A member that is loaded keeps answering
+- Fit judges the room there is once the loaded model is gone, not what is free now, and the room must have been there on most of
+  the readings of the last 10 seconds. A member that is loaded keeps answering
   even if other programs have since taken memory it would need to start.
 - It waits for the requests running on the loaded model, for up to 1 minute (or `timings.switch_wait`, when that is shorter),
   and never cuts one off. If they do not end, nothing is stopped and the loaded model answers.
 - If the new model fails to load, the one it replaced is loaded again at once. The next try waits 10 minutes, then 20, 40
   and so on up to 2 hours while it keeps failing. After an out-of-memory it also waits until other programs hold
   512 MiB less than they did.
-- While another model holds the card, a member takes it at most once every 10 minutes, counted from its last start. So
+- If the Client leaves once the old model is being stopped, the switch goes on and the new model loads.
+- A member takes the card this way at most once every 10 minutes, counted from its last start, even when the card is empty. So
   a Client that keeps asking for the later member by name gets it, the Pool answers with it too for the rest of those 10
   minutes, and the two do not trade the card at every request. The same goes for a request that only the later member can
   take, such as an image or a long prompt: it switches the card, and the first member has it back after those minutes.
+  With two members that is at most one load of each per 10 minutes over time, though three can fall within one stretch of 10
+  minutes.
 
 Each Host keeps these limits for its own card, whichever Host was asked. `vesta pools explain` says when one applies and until
 when, on the member's *Order* check, and `vesta down MEMBER` (or a restart of `vesta serve`) forgets them. The request that
