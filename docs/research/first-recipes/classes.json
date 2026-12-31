@@ -1,0 +1,87 @@
+{
+ "apple-24": {
+  "reference": "apple-m6-24gb",
+  "recipe": "inkling-2-mini.llama.cpp.64k.ora24",
+  "proven_by_sybil_on": "apple-m6-16gb",
+  "siblings": [
+   "apple-m4-24gb",
+   "apple-m4-pro-24gb",
+   "apple-m5-24gb",
+   "apple-m5-pro-24gb"
+  ]
+ },
+ "apple-16": {
+  "reference": "apple-m6-16gb",
+  "recipe": "inkling-2-mini.llama.cpp.64k.ora24",
+  "proven_by_sybil_on": "apple-m6-16gb",
+  "siblings": [
+   "apple-m1-pro-16gb"
+  ]
+ },
+ "apple-32": {
+  "reference": "apple-m5-32gb",
+  "recipe": "inkling-2-mini.llama.cpp.64k.ora24",
+  "proven_by_sybil_on": "apple-m6-16gb",
+  "siblings": [
+   "apple-m1-max-32gb",
+   "apple-m2-max-32gb"
+  ]
+ },
+ "nvidia-12": {
+  "reference": "rtx-3060-12gb",
+  "recipe": "gemma-4-12b.llama.cpp.248k",
+  "proven_by_sybil_on": "rtx-a2000-laptop-8gb",
+  "siblings": [
+   "rtx-3080-12gb",
+   "rtx-3080-ti-12gb",
+   "rtx-4070-12gb",
+   "rtx-4070-super-12gb",
+   "rtx-4070-ti-12gb",
+   "rtx-4080-laptop-12gb",
+   "rtx-5070-12gb",
+   "rtx-5070-ti-laptop-12gb"
+  ]
+ },
+ "nvidia-16": {
+  "reference": "rtx-4060-ti-16gb",
+  "recipe": "gemma-4-12b.llama.cpp.248k",
+  "proven_by_sybil_on": "rtx-a2000-laptop-8gb",
+  "siblings": [
+   "rtx-2000-ada-16gb",
+   "rtx-4070-ti-super-16gb",
+   "rtx-4080-16gb",
+   "rtx-4080-super-16gb",
+   "rtx-5060-ti-16gb",
+   "rtx-5070-ti-16gb",
+   "rtx-5080-16gb",
+   "rtx-5080-laptop-16gb"
+  ]
+ },
+ "nvidia-24": {
+  "reference": "rtx-3090-24gb",
+  "recipe": "gemma-4-12b.llama.cpp.248k",
+  "proven_by_sybil_on": "rtx-a2000-laptop-8gb",
+  "siblings": [
+   "l4-24gb",
+   "rtx-3090-ti-24gb",
+   "rtx-4090-24gb",
+   "rtx-5090-laptop-24gb",
+   "rtx-pro-4000-blackwell-24gb"
+  ]
+ },
+ "nvidia-32": {
+  "reference": "rtx-5090-32gb",
+  "recipe": "gemma-4-12b.llama.cpp.248k",
+  "proven_by_sybil_on": "rtx-a2000-laptop-8gb",
+  "siblings": [
+   "rtx-pro-4500-blackwell-32gb",
+   "tesla-v100s-32gb"
+  ]
+ },
+ "cpu": {
+  "reference": "x86-64-avx2-cpu",
+  "recipe": "lfm2.5-2.6b.llama.cpp.8k",
+  "proven_by_sybil_on": "x86-64-avx2-cpu",
+  "siblings": []
+ }
+}

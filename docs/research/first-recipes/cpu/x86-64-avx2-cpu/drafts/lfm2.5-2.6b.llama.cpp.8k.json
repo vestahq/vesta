@@ -1,0 +1,7 @@
+{
+ "model": "lfm2.5-2.6b",
+ "weights": "LiquidAI/LFM2.5-2.6B-GGUF@84022ce711b28455e8c4fc364ce68c00cf995875",
+ "engine": "llama.cpp-lfm2.5-2.6b-qad-q4-0-8k-cpu-docker@23fd59bc5e5b",
+ "set": {},
+ "card": "x86-64-avx2-cpu"
+}

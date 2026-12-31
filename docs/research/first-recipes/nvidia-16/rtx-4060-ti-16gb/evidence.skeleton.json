@@ -1,0 +1,22 @@
+{
+ "recipe": "rtx-4060-ti-16gb/gemma-4-12b.llama.cpp.248k",
+ "reference": "rtx-4060-ti-16gb/gemma-4-12b.llama.cpp.248k",
+ "proof": {
+  "at": null,
+  "on": null,
+  "log": null
+ },
+ "probe": {
+  "at": null,
+  "vesta": null,
+  "accuracy": null,
+  "silent_stops": null,
+  "passed": null
+ },
+ "suggest": {
+  "at": null,
+  "vesta": null,
+  "picked": null
+ },
+ "by": null
+}

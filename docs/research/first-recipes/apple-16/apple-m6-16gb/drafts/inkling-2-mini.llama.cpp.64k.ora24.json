@@ -1,0 +1,7 @@
+{
+ "model": "inkling-2-mini",
+ "weights": "oracomputing/Inkling-2-Mini-Ora-GGUF@bb3f8842fbaa865e000796de404d737b604b2728",
+ "engine": "llama.cpp-metal-inkling-2-mini-ora-24bpw-64k-x2-apple-m6-16gb@93afd35dba5c",
+ "set": {},
+ "card": "apple-m6-16gb"
+}
