@@ -1,0 +1,7 @@
+{
+ "model": "gemma-4-12b",
+ "weights": "unsloth/gemma-4-12b-it-GGUF@fc034cfff751157913579611efad8462ac1be606",
+ "engine": "llama.cpp-gemma-4-12b-nonqat-iq3-xxs-mtp-248k-rtx-a2000-laptop-8gb@52192a23c7b2",
+ "set": {},
+ "card": "rtx-5090-32gb"
+}

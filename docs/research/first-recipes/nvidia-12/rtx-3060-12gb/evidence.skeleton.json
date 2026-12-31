@@ -1,0 +1,22 @@
+{
+ "recipe": "rtx-3060-12gb/gemma-4-12b.llama.cpp.248k",
+ "reference": "rtx-3060-12gb/gemma-4-12b.llama.cpp.248k",
+ "proof": {
+  "at": null,
+  "on": null,
+  "log": null
+ },
+ "probe": {
+  "at": null,
+  "vesta": null,
+  "accuracy": null,
+  "silent_stops": null,
+  "passed": null
+ },
+ "suggest": {
+  "at": null,
+  "vesta": null,
+  "picked": null
+ },
+ "by": null
+}

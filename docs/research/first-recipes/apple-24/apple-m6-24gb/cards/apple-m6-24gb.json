@@ -1,0 +1,16 @@
+{
+  "id": "apple-m6-24gb",
+  "name": "Apple M6",
+  "vendor": "apple",
+  "backend": "metal",
+  "vram_gb": 24,
+  "bandwidth_gb_s": 153,
+  "match": {
+    "backend": "metal",
+    "name": "Apple M6",
+    "names": [
+      "applem6"
+    ],
+    "vramGb": 24
+  }
+}
